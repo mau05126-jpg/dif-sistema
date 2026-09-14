@@ -4,20 +4,20 @@ Sistema de gestión de casos para el registro de beneficiarios del DIF.
 
 - **Frontend:** React 18 + Vite
 - **Backend:** Express.js (API REST)
-- **Base de datos:** SQLite (`better-sqlite3`), archivo local en `backend/data/dif.sqlite`
+- **Base de datos:** MySQL (`mysql2`)
 - **Auth:** JWT (login con correo/contraseña)
 
 ## Estructura
 
 ```
 dif-sistema/
-├── backend/    API Express + SQLite
+├── backend/    API Express + MySQL
 └── frontend/   SPA React + Vite
 ```
 
 ## Puesta en marcha
 
-Requiere Node.js 18+ (recomendado 20+).
+Requiere Node.js 18+ (recomendado 20+) y un servidor MySQL 8+ accesible (local o remoto).
 
 ```bash
 # 1. Instalar dependencias
@@ -26,6 +26,10 @@ npm run install:all
 
 # 2. Configurar variables de entorno del backend
 cp backend/.env.example backend/.env
+# Edita backend/.env con los datos de tu servidor MySQL
+# (MYSQL_HOST, MYSQL_PORT, MYSQL_USER, MYSQL_PASSWORD, MYSQL_DATABASE).
+# La base de datos indicada en MYSQL_DATABASE se crea automáticamente
+# la primera vez si el usuario tiene permiso CREATE.
 
 # 3. Levantar backend (puerto 4000) y frontend (puerto 5173) juntos
 npm run dev
@@ -51,7 +55,7 @@ Cámbialos editando `backend/.env` (`ADMIN_EMAIL` / `ADMIN_PASSWORD`) **antes** 
 
 ## Modelo de datos
 
-- **beneficiarios** — datos personales, contacto, situación socioeconómica
+- **beneficiarios** — datos personales, contacto, situación socioeconómica, escuela/CCT, grado/grupo, peso/talla y datos del tutor (nombre, CURP, teléfono)
 - **casos** — apoyos vinculados a un beneficiario (tipo, estado, prioridad, responsable)
 - **notas_caso** — bitácora de seguimiento de cada caso
 - **usuarios** — cuentas de acceso al sistema
@@ -66,5 +70,5 @@ Cámbialos editando `backend/.env` (`ADMIN_EMAIL` / `ADMIN_PASSWORD`) **antes** 
 
 ## Notas para producción
 
-- SQLite vive como archivo en disco: si esto se despliega en una plataforma serverless (funciones efímeras), el archivo **no persiste** entre invocaciones/instancias. Para producción real, usar un volumen persistente (VM/contenedor con disco) o migrar a una base de datos administrada.
+- Usa una instancia de MySQL administrada (o al menos con backups automáticos) y credenciales dedicadas con privilegios mínimos (el usuario solo necesita `CREATE`/`ALTER` la primera vez para preparar el esquema; después basta con `SELECT`/`INSERT`/`UPDATE`/`DELETE`).
 - Define `JWT_SECRET` con un valor largo y aleatorio.

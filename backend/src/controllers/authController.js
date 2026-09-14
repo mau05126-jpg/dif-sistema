@@ -1,17 +1,18 @@
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import db from '../db/database.js';
+import pool from '../db/database.js';
 
-export function login(req, res) {
+export async function login(req, res) {
   const { email, password } = req.body || {};
 
   if (!email || !password) {
     return res.status(400).json({ error: 'Correo y contrasena son requeridos' });
   }
 
-  const user = db.prepare('SELECT * FROM usuarios WHERE email = ?').get(email);
+  const [rows] = await pool.query('SELECT * FROM usuarios WHERE email = ?', [email]);
+  const user = rows[0];
 
-  if (!user || !bcrypt.compareSync(password, user.password_hash)) {
+  if (!user || !(await bcrypt.compare(password, user.password_hash))) {
     return res.status(401).json({ error: 'Credenciales invalidas' });
   }
 
@@ -27,6 +28,6 @@ export function login(req, res) {
   });
 }
 
-export function me(req, res) {
+export async function me(req, res) {
   res.json({ user: req.user });
 }

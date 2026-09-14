@@ -15,7 +15,7 @@ const EMPTY_FORM = {
   escuela_nombre: ESCUELAS[0].nombre,
   grado: '3',
   grupo: '',
-  tutor_legal: '',
+  tutor_nombre: '',
   telefono: '',
   municipio: '',
   fecha_nacimiento: '',
@@ -113,7 +113,7 @@ export default function Beneficiarios() {
     return allRows.filter((b) => {
       const matchesQuery =
         !q ||
-        [b.nombre, b.apellido_paterno, b.apellido_materno, b.curp, b.escuela_cct, b.escuela_nombre, b.tutor_legal]
+        [b.nombre, b.apellido_paterno, b.apellido_materno, b.curp, b.escuela_cct, b.escuela_nombre, b.tutor_nombre]
           .filter(Boolean)
           .join(' ')
           .toLowerCase()
@@ -146,7 +146,7 @@ export default function Beneficiarios() {
     [activos]
   );
   const conCurp = activos.filter((r) => r.curp).length;
-  const expedientesCompletos = activos.filter((r) => r.escuela_cct && r.grado && r.tutor_legal).length;
+  const expedientesCompletos = activos.filter((r) => r.escuela_cct && r.grado && r.tutor_nombre).length;
   const bajas = allRows.filter((r) => r.activo === 0).length;
 
   async function handleDelete(row) {
@@ -215,7 +215,7 @@ export default function Beneficiarios() {
         b.escuela_cct,
         b.grado,
         b.grupo,
-        b.tutor_legal,
+        b.tutor_nombre,
         b.activo ? 'Activo' : 'Inactivo',
       ])
     );
@@ -532,7 +532,7 @@ export default function Beneficiarios() {
                           {fullName(row).toUpperCase()}
                         </span>
                         <span className="font-label-sm text-label-sm text-on-surface-variant">
-                          Tutor: {row.tutor_legal || 'Sin registrar'}
+                          Tutor: {row.tutor_nombre || 'Sin registrar'}
                         </span>
                       </div>
                     </td>
@@ -732,7 +732,7 @@ function BeneficiaryModal({ mode, initial, onClose, onSave }) {
     if (!form.apellido_paterno.trim()) errs.apellido_paterno = 'Requerido';
     if (form.curp && form.curp.trim().length !== 18) errs.curp = 'Debe tener 18 caracteres';
     if (!form.grupo.trim()) errs.grupo = 'Requerido';
-    if (!form.tutor_legal.trim()) errs.tutor_legal = 'Requerido';
+    if (!form.tutor_nombre.trim()) errs.tutor_nombre = 'Requerido';
     if (form.telefono && !/^\d{7,10}$/.test(form.telefono.trim())) errs.telefono = 'Solo dígitos (7 a 10)';
     setFieldErrors(errs);
     return Object.keys(errs).length === 0;
@@ -866,11 +866,11 @@ function BeneficiaryModal({ mode, initial, onClose, onSave }) {
               </Field>
             </div>
 
-            <Field label="Nombre Completo del Padre, Madre o Tutor Legal" required error={fieldErrors.tutor_legal}>
+            <Field label="Nombre Completo del Padre, Madre o Tutor Legal" required error={fieldErrors.tutor_nombre}>
               <input
-                className={inputClass(fieldErrors.tutor_legal)}
-                value={form.tutor_legal}
-                onChange={(e) => set('tutor_legal', e.target.value)}
+                className={inputClass(fieldErrors.tutor_nombre)}
+                value={form.tutor_nombre}
+                onChange={(e) => set('tutor_nombre', e.target.value)}
                 placeholder="Ej: María Elena Cruz Segundo"
               />
             </Field>
@@ -1028,7 +1028,7 @@ function DetailModal({ row, casos, loading, onClose, onEdit }) {
           <div className="grid grid-cols-2 gap-space-md">
             <InfoBlock label="Escuela" value={row.escuela_nombre} sub={row.escuela_cct} />
             <InfoBlock label="Grado y Grupo" value={row.grado ? `${row.grado}° - Grupo ${row.grupo || '—'}` : '—'} />
-            <InfoBlock label="Tutor Legal" value={row.tutor_legal} />
+            <InfoBlock label="Tutor Legal" value={row.tutor_nombre} />
             <InfoBlock label="Teléfono" value={row.telefono} />
             <InfoBlock label="Municipio" value={row.municipio} />
             <InfoBlock label="Fecha de Nacimiento" value={row.fecha_nacimiento} />

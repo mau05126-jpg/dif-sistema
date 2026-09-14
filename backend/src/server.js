@@ -2,7 +2,7 @@ import 'dotenv/config';
 import cors from 'cors';
 import express from 'express';
 
-import './db/database.js'; // inicializa el archivo SQLite y siembra el usuario admin
+import './db/database.js'; // conecta a MySQL, crea el esquema y siembra el usuario admin
 
 import authRoutes from './routes/auth.js';
 import beneficiariosRoutes from './routes/beneficiarios.js';
