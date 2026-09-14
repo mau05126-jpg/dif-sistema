@@ -69,6 +69,26 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_notas_caso ON notas_caso(caso_id);
 `);
 
+/**
+ * Adds a column to an existing table if it isn't already there. SQLite has no
+ * "ADD COLUMN IF NOT EXISTS", so this checks PRAGMA table_info first, which
+ * also makes it safe to run on every boot (idempotent) as the schema grows.
+ */
+function ensureColumn(table, column, definition) {
+  const existing = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+  if (!existing.includes(column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+
+// School-program fields (Programa de Desayunos Escolares): added so the
+// Beneficiarios registry can carry CCT/grade/tutor data end-to-end.
+ensureColumn('beneficiarios', 'escuela_cct', 'TEXT');
+ensureColumn('beneficiarios', 'escuela_nombre', 'TEXT');
+ensureColumn('beneficiarios', 'grado', 'TEXT');
+ensureColumn('beneficiarios', 'grupo', 'TEXT');
+ensureColumn('beneficiarios', 'tutor_legal', 'TEXT');
+
 function seedAdmin() {
   const { n } = db.prepare('SELECT COUNT(*) AS n FROM usuarios').get();
   if (n > 0) return;

@@ -1,7 +1,11 @@
 import db from '../db/database.js';
 
 export function list(req, res) {
-  const { q } = req.query;
+  const { q, estado } = req.query;
+  // Default stays activo-only (existing behavior for other consumers);
+  // the Beneficiarios screen passes estado=all so it can filter Activo/
+  // Inactivo client-side without an extra round trip.
+  const activoClause = estado === 'inactivo' ? 'activo = 0' : estado === 'all' ? '1 = 1' : 'activo = 1';
   let rows;
 
   if (q) {
@@ -9,15 +13,14 @@ export function list(req, res) {
     rows = db
       .prepare(
         `SELECT * FROM beneficiarios
-         WHERE activo = 1
-           AND (nombre LIKE ? OR apellido_paterno LIKE ? OR apellido_materno LIKE ? OR curp LIKE ?)
+         WHERE ${activoClause}
+           AND (nombre LIKE ? OR apellido_paterno LIKE ? OR apellido_materno LIKE ? OR curp LIKE ?
+                OR escuela_cct LIKE ? OR escuela_nombre LIKE ?)
          ORDER BY creado_en DESC`
       )
-      .all(like, like, like, like);
+      .all(like, like, like, like, like, like);
   } else {
-    rows = db
-      .prepare('SELECT * FROM beneficiarios WHERE activo = 1 ORDER BY creado_en DESC')
-      .all();
+    rows = db.prepare(`SELECT * FROM beneficiarios WHERE ${activoClause} ORDER BY creado_en DESC`).all();
   }
 
   res.json(rows);
@@ -41,10 +44,12 @@ export function create(req, res) {
       .prepare(
         `INSERT INTO beneficiarios
            (nombre, apellido_paterno, apellido_materno, curp, fecha_nacimiento, genero,
-            telefono, direccion, municipio, estado_civil, nivel_socioeconomico, notas)
+            telefono, direccion, municipio, estado_civil, nivel_socioeconomico, notas,
+            escuela_cct, escuela_nombre, grado, grupo, tutor_legal)
          VALUES
            (@nombre, @apellido_paterno, @apellido_materno, @curp, @fecha_nacimiento, @genero,
-            @telefono, @direccion, @municipio, @estado_civil, @nivel_socioeconomico, @notas)`
+            @telefono, @direccion, @municipio, @estado_civil, @nivel_socioeconomico, @notas,
+            @escuela_cct, @escuela_nombre, @grado, @grupo, @tutor_legal)`
       )
       .run({
         nombre: b.nombre,
@@ -59,6 +64,11 @@ export function create(req, res) {
         estado_civil: b.estado_civil || null,
         nivel_socioeconomico: b.nivel_socioeconomico || null,
         notas: b.notas || null,
+        escuela_cct: b.escuela_cct || null,
+        escuela_nombre: b.escuela_nombre || null,
+        grado: b.grado || null,
+        grupo: b.grupo || null,
+        tutor_legal: b.tutor_legal || null,
       });
 
     const created = db.prepare('SELECT * FROM beneficiarios WHERE id = ?').get(info.lastInsertRowid);
@@ -92,6 +102,11 @@ export function update(req, res) {
          estado_civil = @estado_civil,
          nivel_socioeconomico = @nivel_socioeconomico,
          notas = @notas,
+         escuela_cct = @escuela_cct,
+         escuela_nombre = @escuela_nombre,
+         grado = @grado,
+         grupo = @grupo,
+         tutor_legal = @tutor_legal,
          actualizado_en = datetime('now')
        WHERE id = @id`
     ).run({
@@ -108,6 +123,11 @@ export function update(req, res) {
       estado_civil: b.estado_civil ?? existing.estado_civil,
       nivel_socioeconomico: b.nivel_socioeconomico ?? existing.nivel_socioeconomico,
       notas: b.notas ?? existing.notas,
+      escuela_cct: b.escuela_cct ?? existing.escuela_cct,
+      escuela_nombre: b.escuela_nombre ?? existing.escuela_nombre,
+      grado: b.grado ?? existing.grado,
+      grupo: b.grupo ?? existing.grupo,
+      tutor_legal: b.tutor_legal ?? existing.tutor_legal,
     });
 
     res.json(db.prepare('SELECT * FROM beneficiarios WHERE id = ?').get(req.params.id));

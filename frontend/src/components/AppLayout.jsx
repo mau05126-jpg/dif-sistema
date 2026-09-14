@@ -1,116 +1,155 @@
+import { useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
-import { IconBell, IconDashboard, IconFolder, IconLogout, IconUsers } from './icons.jsx';
 
+// Mirrors "02 - Dashboard Principal" / "03 - Gestión de Beneficiarios" sidebar
+// exactly. Only Dashboard and Beneficiarios have real screens behind them;
+// the rest of the institutional nav is shown for visual fidelity but is
+// inert (clicking surfaces a short "coming soon" notice instead of a 404).
 const NAV_ITEMS = [
-  { to: '/', label: 'Dashboard', icon: IconDashboard, end: true },
-  { to: '/beneficiarios', label: 'Beneficiarios', icon: IconUsers },
-  { to: '/casos', label: 'Casos', icon: IconFolder },
+  { path: '/', label: 'Dashboard Principal', icon: 'dashboard', end: true },
+  { path: '/beneficiarios', label: 'Beneficiarios', icon: 'groups' },
+  { path: null, label: 'Escuelas y CCT', icon: 'school' },
+  { path: null, label: 'Búsqueda Avanzada', icon: 'manage_search' },
+  { path: null, label: 'Reportes Oficiales', icon: 'analytics' },
+  { path: null, label: 'Auditoría y Seguridad', icon: 'verified_user' },
+  { path: null, label: 'Usuarios y Roles', icon: 'admin_panel_settings' },
 ];
 
 function initialsOf(name = '') {
-  return name
-    .trim()
-    .split(/\s+/)
-    .map((p) => p[0])
-    .slice(0, 2)
-    .join('')
-    .toUpperCase();
+  return name.trim().split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
 }
 
-export default function AppLayout({ title, subtitle, children }) {
+export default function AppLayout({ children }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const [notice, setNotice] = useState('');
 
   function handleLogout() {
     logout();
     navigate('/login');
   }
 
+  function showComingSoon(label) {
+    setNotice(`${label}: módulo en desarrollo`);
+    setTimeout(() => setNotice(''), 2200);
+  }
+
+  const navItemClass = ({ isActive }) =>
+    `flex items-center gap-space-sm px-space-md py-space-sm rounded transition-colors group ${
+      isActive
+        ? 'bg-deep-wine-dark text-pure-white border-l-4 border-warm-sand font-semibold'
+        : 'text-pure-white/90 hover:bg-deep-wine-dark hover:text-pure-white'
+    }`;
+
   return (
-    <div className="font-sans text-[#141d23] antialiased">
+    <div className="font-body-md text-body-md text-on-surface antialiased">
+      {notice && (
+        <div className="fixed right-6 top-20 z-[60] rounded bg-on-surface px-4 py-2.5 text-sm font-medium text-pure-white shadow-lg">
+          {notice}
+        </div>
+      )}
+
       {/* Sidebar */}
-      <aside className="fixed left-0 top-0 z-40 flex h-full w-[250px] flex-col justify-between border-r border-slate-200 bg-white">
+      <aside className="fixed left-0 top-0 z-50 flex h-full w-[250px] flex-col justify-between bg-primary-container shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
         <div className="flex flex-col">
-          <div className="flex h-16 items-center gap-2.5 px-5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <IconUsers className="h-5 w-5" />
-            </div>
-            <div className="flex flex-col leading-tight">
-              <span className="text-sm font-bold uppercase tracking-tight text-primary">DIF</span>
-              <span className="text-xs text-slate-500">Registro de Beneficiarios</span>
+          <div className="flex h-16 items-center gap-space-sm bg-deep-wine-dark px-space-md">
+            <span className="material-symbols-outlined text-2xl text-warm-sand">local_dining</span>
+            <div className="flex flex-col">
+              <span className="font-headline-sm text-headline-sm leading-tight text-pure-white">DIF Escolar</span>
+              <span className="font-label-sm text-label-sm uppercase tracking-wider text-warm-sand">
+                San Felipe del Progreso
+              </span>
             </div>
           </div>
-          <nav className="flex flex-col gap-1 px-3 py-3">
-            {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
-              <NavLink
-                key={to}
-                to={to}
-                end={end}
-                className={({ isActive }) =>
-                  `flex items-center gap-2.5 rounded px-3 py-2 text-sm font-medium transition-colors ${
-                    isActive
-                      ? 'bg-primary text-white shadow-sm'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                  }`
-                }
-              >
-                <Icon className="h-5 w-5" />
-                <span>{label}</span>
-              </NavLink>
-            ))}
+          <div className="px-space-md pb-space-xs pt-space-md">
+            <span className="font-label-sm text-label-sm uppercase tracking-wider text-warm-sand/80">
+              Navegación Institucional
+            </span>
+          </div>
+          <nav className="flex flex-col gap-1 px-space-sm">
+            {NAV_ITEMS.map((item) =>
+              item.path ? (
+                <NavLink key={item.label} to={item.path} end={item.end} className={navItemClass}>
+                  <span className="material-symbols-outlined text-[20px] text-warm-sand group-hover:text-tertiary-fixed">
+                    {item.icon}
+                  </span>
+                  <span className="font-body-md text-body-md">{item.label}</span>
+                </NavLink>
+              ) : (
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={() => showComingSoon(item.label)}
+                  className="group flex items-center gap-space-sm rounded px-space-md py-space-sm text-left text-pure-white/90 transition-colors hover:bg-deep-wine-dark hover:text-pure-white"
+                >
+                  <span className="material-symbols-outlined text-[20px] text-warm-sand group-hover:text-tertiary-fixed">
+                    {item.icon}
+                  </span>
+                  <span className="font-body-md text-body-md">{item.label}</span>
+                </button>
+              )
+            )}
           </nav>
         </div>
-        <div className="m-3 rounded-lg bg-slate-50 p-3">
-          <div className="mb-1 flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Sistema</span>
-            <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[11px] font-bold text-primary">v1.0</span>
+        <div className="bg-deep-wine-dark p-space-md">
+          <div className="flex items-center gap-space-sm">
+            <span className="material-symbols-outlined text-[20px] text-warm-sand">balance</span>
+            <div className="flex flex-col">
+              <span className="font-label-sm text-label-sm text-pure-white">Gobierno Municipal</span>
+              <span className="font-data-mono-sm text-data-mono-sm text-warm-sand">2022-2024</span>
+            </div>
           </div>
-          <p className="text-xs font-semibold text-slate-700">DIF · Plataforma Institucional</p>
         </div>
       </aside>
 
       {/* Main column */}
-      <div className="min-h-screen bg-[#F8F9FA] pl-[250px]">
-        <header className="fixed left-[250px] right-0 top-0 z-30 flex h-16 items-center justify-between border-b border-slate-200 bg-white/90 px-6 backdrop-blur-md">
-          <div className="flex flex-col justify-center leading-tight">
-            <span className="text-base font-semibold text-slate-900">{title}</span>
-            {subtitle && <span className="text-xs text-slate-500">{subtitle}</span>}
-          </div>
-          <div className="flex items-center gap-4">
-            <button
-              type="button"
-              aria-label="Notificaciones"
-              className="relative rounded p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800"
-            >
-              <IconBell className="h-5 w-5" />
-              <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-danger" />
-            </button>
-            <div className="h-8 w-px bg-slate-200" />
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 text-sm font-bold text-primary">
-                {initialsOf(user?.nombre || '?')}
+      <div className="pl-[250px]">
+        <header className="fixed left-[250px] right-0 top-0 z-40 flex h-16 items-center justify-between bg-pure-white px-space-lg shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
+          <div className="flex items-center gap-space-md">
+            <div className="flex items-center gap-space-sm">
+              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary-container text-pure-white">
+                <span className="material-symbols-outlined text-[18px]">account_balance</span>
               </div>
-              <div className="hidden flex-col text-left leading-tight sm:flex">
-                <span className="text-sm font-semibold text-slate-900">{user?.nombre}</span>
-                <span className="text-xs capitalize text-slate-500">{user?.rol?.replace('_', ' ')}</span>
+              <span className="font-headline-sm text-headline-sm leading-tight text-on-surface">
+                Sistema DIF Municipal
+              </span>
+            </div>
+            <div className="flex items-center gap-space-xs rounded-full border border-border-subtle bg-surface-container-low px-space-sm py-1">
+              <span className="relative flex h-2 w-2">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-status-success opacity-75" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-status-success" />
+              </span>
+              <span className="font-label-sm text-label-sm text-status-success">Servidor en Línea</span>
+            </div>
+          </div>
+          <div className="flex items-center gap-space-md">
+            <div className="flex items-center gap-space-sm">
+              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary">
+                <span className="material-symbols-outlined text-[18px] text-on-primary">person</span>
+              </div>
+              <div className="flex flex-col text-left">
+                <span className="font-label-md text-label-md text-on-surface">{user?.nombre}</span>
+                <span className="font-label-sm text-label-sm capitalize text-on-surface-variant">
+                  {user?.rol?.replace('_', ' ')}
+                </span>
               </div>
             </div>
             <button
               type="button"
               onClick={handleLogout}
-              className="flex items-center gap-1.5 rounded bg-danger px-3 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-danger-hover"
+              className="flex items-center gap-space-xs rounded bg-secondary px-space-sm py-1.5 font-label-md text-label-md text-pure-white transition-colors hover:bg-on-secondary-container"
             >
-              <IconLogout className="h-4 w-4" />
-              <span className="hidden sm:inline">Cerrar Sesión</span>
+              <span className="material-symbols-outlined text-[16px]">logout</span>
+              <span>Cerrar Sesión</span>
             </button>
           </div>
         </header>
 
-        <main className="w-full pt-16">
-          <div className="flex flex-col gap-5 p-5 lg:p-6">{children}</div>
-        </main>
+        <main className="min-h-screen w-full bg-surface-neutral px-space-lg py-space-lg pt-16">{children}</main>
       </div>
     </div>
   );
 }
+
+export { initialsOf };

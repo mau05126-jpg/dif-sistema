@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
-import { IconArrowRight, IconEye, IconEyeOff, IconLock, IconMail, IconShieldCheck, IconSpinner } from '../components/icons.jsx';
 
 const REMEMBER_KEY = 'dif_remember_email';
 
@@ -14,7 +13,7 @@ export default function Login() {
   const [remember, setRemember] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [status, setStatus] = useState('idle'); // idle | loading | success
 
   useEffect(() => {
     const saved = localStorage.getItem(REMEMBER_KEY);
@@ -27,7 +26,7 @@ export default function Login() {
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
-    setLoading(true);
+    setStatus('loading');
     try {
       await login(email.trim(), password);
       if (remember) {
@@ -35,155 +34,233 @@ export default function Login() {
       } else {
         localStorage.removeItem(REMEMBER_KEY);
       }
-      navigate('/');
+      setStatus('success');
+      setTimeout(() => navigate('/'), 500);
     } catch (err) {
-      setError(err.response?.data?.error || 'No se pudo iniciar sesión. Verifique sus credenciales.');
-    } finally {
-      setLoading(false);
+      setError(err.response?.data?.error || 'Credenciales inválidas. Verifique su correo y contraseña.');
+      setStatus('idle');
     }
   }
 
   return (
-    <div className="flex min-h-screen flex-col justify-between bg-slate-50 font-sans text-slate-800 antialiased">
-      {/* Institutional top bar */}
-      <header className="flex w-full items-center justify-between border-b border-slate-200 bg-white px-8 py-3 shadow-sm">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-white font-bold">
-            D
-          </div>
-          <span className="text-sm font-bold uppercase tracking-tight text-primary">
-            DIF · Registro de Beneficiarios
-          </span>
-        </div>
-        <div className="flex items-center gap-4 text-xs font-medium text-slate-500">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-success/30 bg-success-light px-2.5 py-1 text-success-hover">
-            <span className="h-2 w-2 rounded-full bg-success" /> Servidor en Línea
-          </span>
-        </div>
-      </header>
+    <main className="flex min-h-screen w-full items-center justify-center bg-surface-neutral p-space-md font-body-md text-body-md text-on-surface antialiased">
+      <div className="flex w-full flex-col items-center justify-center py-space-xl">
+        <div className="relative mx-auto flex w-full max-w-[460px] flex-col items-center">
+          {/* Institutional Top Ribbon Marker */}
+          <div className="mb-space-sm h-1.5 w-24 rounded-full bg-warm-sand opacity-90 shadow-sm" />
 
-      {/* Login card */}
-      <main className="flex flex-1 items-center justify-center p-6">
-        <div className="w-full max-w-md rounded-2xl border border-slate-200/80 bg-white p-8 shadow-xl shadow-slate-200/60 sm:p-10">
-          <div className="mb-8 text-center">
-            <div className="mb-4 inline-flex rounded-2xl border border-primary/20 bg-primary/10 p-3 text-primary shadow-sm">
-              <IconShieldCheck className="h-8 w-8" />
-            </div>
-            <h1 className="text-2xl font-bold leading-snug tracking-tight text-slate-900">
-              Sistema de Información DIF
-            </h1>
-            <p className="mt-1.5 text-sm font-semibold text-primary">Registro de Beneficiarios</p>
-            <p className="mt-1 text-xs text-slate-500">
-              Ingrese sus credenciales institucionales para acceder al portal
-            </p>
-          </div>
-
-          <form className="space-y-5" onSubmit={handleSubmit}>
-            {error && (
-              <div className="flex items-center gap-2 rounded-lg border border-danger/20 bg-danger-light px-3.5 py-2.5 text-sm font-medium text-danger-hover">
-                {error}
-              </div>
-            )}
-
-            <div>
-              <label htmlFor="email" className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-700">
-                Correo Electrónico
-              </label>
-              <div className="relative rounded-lg shadow-sm">
-                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400">
-                  <IconMail className="h-5 w-5" />
+          {/* Login Card */}
+          <div className="relative w-full overflow-hidden rounded-xl bg-pure-white shadow-xl">
+            <div className="h-1.5 w-full bg-gradient-to-r from-warm-sand via-primary-container to-warm-sand" />
+            <div className="flex flex-col px-space-lg pb-space-lg pt-space-lg sm:px-space-xl">
+              {/* Crest header */}
+              <div className="mb-space-md flex flex-col items-center text-center">
+                <div className="relative mb-space-sm flex h-16 w-16 items-center justify-center rounded-full bg-surface-container shadow-sm">
+                  <svg className="h-10 w-10 text-primary-container" fill="none" viewBox="0 0 48 48">
+                    <path
+                      d="M24 4L7 11V22C7 32.5 14.2 42.3 24 44C33.8 42.3 41 32.5 41 22V11L24 4Z"
+                      fill="#8C1642"
+                      fillOpacity="0.08"
+                      stroke="currentColor"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth="2.5"
+                    />
+                    <path
+                      d="M24 14V34M16 22H32M20 17L28 27M28 17L20 27"
+                      stroke="#BF935E"
+                      strokeLinecap="round"
+                      strokeWidth="2.2"
+                    />
+                    <circle cx="24" cy="22" fill="#8C1642" r="3" />
+                  </svg>
+                  <div className="absolute -bottom-1 -right-1 rounded-full bg-warm-sand p-1 shadow">
+                    <span className="material-symbols-outlined block text-[14px] leading-none text-pure-white">
+                      account_balance
+                    </span>
+                  </div>
                 </div>
-                <input
-                  id="email"
-                  type="email"
-                  autoComplete="email"
-                  autoFocus
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="usuario@dif.local"
-                  className="block w-full rounded-lg border border-slate-300 bg-slate-50/50 py-2.5 pl-11 pr-3 text-sm font-medium text-slate-900 outline-none transition focus:border-primary focus:bg-white focus:ring-2 focus:ring-primary"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="password" className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-700">
-                Contraseña
-              </label>
-              <div className="relative rounded-lg shadow-sm">
-                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400">
-                  <IconLock className="h-5 w-5" />
+                <div className="mb-space-sm inline-flex items-center gap-1.5 rounded-full bg-surface-container-low px-space-sm py-0.5 shadow-sm">
+                  <span className="h-2 w-2 animate-pulse rounded-full bg-status-success" />
+                  <span className="font-label-sm text-label-sm font-semibold uppercase tracking-wide text-on-surface-variant">
+                    Ciclo Escolar 2025 - 2026 | Portal Administrativo
+                  </span>
                 </div>
-                <input
-                  id="password"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="block w-full rounded-lg border border-slate-300 bg-slate-50/50 py-2.5 pl-11 pr-10 text-sm font-medium text-slate-900 outline-none transition focus:border-primary focus:bg-white focus:ring-2 focus:ring-primary"
-                />
+                <h1 className="font-headline-sm text-headline-sm leading-snug text-on-surface">
+                  Sistema de Información DIF
+                </h1>
+                <p className="mt-0.5 font-headline-sm text-[16px] font-medium leading-tight text-primary-container">
+                  San Felipe del Progreso
+                </p>
+                <p className="mt-space-xs max-w-xs font-body-sm text-body-sm text-on-surface-variant">
+                  Programa de Desayunos Escolares • Acceso a Funcionarios
+                </p>
+              </div>
+
+              {/* Form */}
+              <form className="flex flex-col gap-space-md" onSubmit={handleSubmit}>
+                {error && (
+                  <div className="rounded bg-error-container px-space-sm py-space-sm font-body-sm text-body-sm font-medium text-on-error-container">
+                    {error}
+                  </div>
+                )}
+
+                <div className="flex flex-col gap-1.5 text-left">
+                  <label
+                    htmlFor="govEmail"
+                    className="flex items-center justify-between font-label-md text-label-md text-on-surface"
+                  >
+                    <span>Correo Electrónico Institucional</span>
+                    <span className="font-data-mono-sm text-data-mono-sm text-on-surface-variant">GOB.MX</span>
+                  </label>
+                  <div className="relative flex items-center">
+                    <div className="pointer-events-none absolute left-3.5 flex items-center text-on-surface-variant">
+                      <span className="material-symbols-outlined text-[20px]">mail</span>
+                    </div>
+                    <input
+                      id="govEmail"
+                      name="email"
+                      type="email"
+                      required
+                      autoFocus
+                      autoComplete="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="usuario@dif.gob.mx"
+                      className="h-[42px] w-full rounded bg-surface-container-lowest pl-10 pr-3 font-body-md text-body-md text-on-surface shadow-sm outline-none transition-all placeholder:text-outline focus:bg-pure-white focus:ring-2 focus:ring-primary-container"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1.5 text-left">
+                  <label
+                    htmlFor="govPassword"
+                    className="flex items-center justify-between font-label-md text-label-md text-on-surface"
+                  >
+                    <span>Contraseña de Acceso</span>
+                    <span className="font-data-mono-sm text-data-mono-sm text-on-surface-variant">
+                      ALFANUMÉRICA
+                    </span>
+                  </label>
+                  <div className="relative flex items-center">
+                    <div className="pointer-events-none absolute left-3.5 flex items-center text-on-surface-variant">
+                      <span className="material-symbols-outlined text-[20px]">lock</span>
+                    </div>
+                    <input
+                      id="govPassword"
+                      name="password"
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      autoComplete="current-password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••••••"
+                      className="h-[42px] w-full rounded bg-surface-container-lowest pl-10 pr-11 font-data-mono-md text-data-mono-md tracking-wider text-on-surface shadow-sm outline-none transition-all placeholder:text-outline focus:bg-pure-white focus:ring-2 focus:ring-primary-container"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      title="Mostrar u ocultar contraseña"
+                      aria-label="Alternar visibilidad de contraseña"
+                      className="absolute right-2.5 flex items-center justify-center rounded p-1 text-on-surface-variant transition-colors hover:text-primary focus:outline-none"
+                    >
+                      <span className="material-symbols-outlined text-[20px]">
+                        {showPassword ? 'visibility_off' : 'visibility'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between pt-1">
+                  <label className="flex cursor-pointer select-none items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={remember}
+                      onChange={(e) => setRemember(e.target.checked)}
+                      className="h-4 w-4 cursor-pointer rounded text-primary-container accent-[#8C1642] focus:outline-none focus:ring-0"
+                    />
+                    <span className="font-body-sm text-body-sm text-on-surface-variant">Recuérdame por 7 días</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => alert('Contacte al administrador del sistema para restablecer su contraseña.')}
+                    className="font-label-md text-label-md text-secondary underline-offset-2 transition-colors hover:text-deep-wine-dark hover:underline focus:text-deep-wine-dark focus:outline-none"
+                  >
+                    Recuperar contraseña
+                  </button>
+                </div>
+
                 <button
-                  type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  className="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-600"
-                  aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                  type="submit"
+                  disabled={status === 'loading' || status === 'success'}
+                  className={`mt-space-xs flex h-11 w-full items-center justify-center gap-2 rounded font-label-md text-label-md uppercase tracking-wide text-on-primary shadow-md transition-all hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-warm-sand active:scale-[0.99] disabled:cursor-wait ${
+                    status === 'success' ? 'bg-status-success' : 'bg-primary-container hover:bg-deep-wine-dark'
+                  }`}
                 >
-                  {showPassword ? <IconEyeOff className="h-4 w-4" /> : <IconEye className="h-4 w-4" />}
+                  {status === 'loading' && (
+                    <>
+                      <svg className="h-4 w-4 animate-spin text-pure-white" fill="none" viewBox="0 0 24 24">
+                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                        <path
+                          className="opacity-75"
+                          fill="currentColor"
+                          d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                        />
+                      </svg>
+                      <span>Validando Credenciales...</span>
+                    </>
+                  )}
+                  {status === 'success' && (
+                    <>
+                      <span className="material-symbols-outlined text-[18px]">check_circle</span>
+                      <span>Acceso Autorizado</span>
+                    </>
+                  )}
+                  {status === 'idle' && (
+                    <>
+                      <span>Iniciar Sesión</span>
+                      <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+                    </>
+                  )}
                 </button>
+              </form>
+
+              <div className="relative my-space-md flex items-center justify-center">
+                <div className="h-px w-full bg-surface-container-high" />
+                <span className="absolute bg-pure-white px-3 font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant">
+                  Acceso Seguro Gubernamental
+                </span>
+              </div>
+
+              <div className="flex items-center justify-center gap-2 rounded bg-surface-container-low p-space-sm text-center">
+                <span
+                  className="material-symbols-outlined shrink-0 text-[18px] text-warm-sand"
+                  style={{ fontVariationSettings: "'FILL' 1" }}
+                >
+                  verified_user
+                </span>
+                <p className="font-data-mono-sm text-data-mono-sm font-medium text-on-surface-variant">
+                  Cifrado AES-256 de Extremo a Extremo • Conexión SSL/TLS v1.3
+                </p>
               </div>
             </div>
-
-            <div className="flex items-center justify-between pt-1">
-              <label className="flex cursor-pointer select-none items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={remember}
-                  onChange={(e) => setRemember(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300 text-primary focus:ring-primary"
-                />
-                <span className="text-xs font-medium text-slate-600">Recuérdame</span>
-              </label>
-              <button
-                type="button"
-                onClick={() => alert('Contacte al administrador del sistema para restablecer su contraseña.')}
-                className="text-xs font-semibold text-primary transition hover:text-primary-active hover:underline"
-              >
-                Recuperar contraseña
-              </button>
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-white shadow-md shadow-primary/20 transition duration-150 hover:bg-primary-hover hover:shadow-lg active:bg-primary-active disabled:cursor-not-allowed disabled:opacity-70"
-            >
-              {loading ? (
-                <>
-                  <IconSpinner className="h-4 w-4" />
-                  <span>Ingresando...</span>
-                </>
-              ) : (
-                <>
-                  <span>Iniciar Sesión</span>
-                  <IconArrowRight className="h-4 w-4" />
-                </>
-              )}
-            </button>
-          </form>
-
-          <div className="mt-6 flex items-center justify-center gap-2 border-t border-slate-100 pt-5 text-center text-xs text-slate-400">
-            <IconShieldCheck className="h-4 w-4 flex-shrink-0 text-success" />
-            <span>Acceso restringido a personal autorizado del DIF</span>
+            <div className="h-1 w-full bg-surface-container-high" />
           </div>
-        </div>
-      </main>
 
-      <footer className="w-full border-t border-slate-200 bg-white py-4 text-center text-xs text-slate-500">
-        <p>© {new Date().getFullYear()} DIF · Sistema de Registro de Beneficiarios</p>
-      </footer>
-    </div>
+          <footer className="mt-space-lg max-w-sm px-space-sm text-center">
+            <div className="mb-1 flex items-center justify-center gap-1.5 text-on-surface-variant">
+              <span className="material-symbols-outlined text-[16px] text-warm-sand">shield</span>
+              <span className="font-label-sm text-label-sm font-semibold uppercase tracking-wider text-on-surface">
+                Gobierno Municipal Constitucional
+              </span>
+            </div>
+            <p className="font-body-sm text-[12px] leading-relaxed text-on-surface-variant">
+              © {new Date().getFullYear()} Sistema DIF Municipal de San Felipe del Progreso, Estado de México. Todos
+              los derechos reservados.
+            </p>
+          </footer>
+        </div>
+      </div>
+    </main>
   );
 }
