@@ -11,9 +11,23 @@ export function errorHandler(err, req, res, next) {
   if (err.code === 'ER_DUP_ENTRY') {
     return res.status(409).json({ error: 'El registro ya existe (valor duplicado)' });
   }
+  // Integridad referencial: clave inexistente (p. ej. un CCT fuera del catálogo) o
+  // borrado de un registro que otros usan (ON DELETE RESTRICT).
+  if (err.code === 'ER_NO_REFERENCED_ROW_2') {
+    return res.status(422).json({ error: 'El registro hace referencia a un dato que no existe (p. ej. un CCT fuera del catálogo)' });
+  }
+  if (err.code === 'ER_ROW_IS_REFERENCED_2') {
+    return res.status(409).json({ error: 'No se puede eliminar: otros registros dependen de él' });
+  }
+  // Triggers de la bitácora de auditoría (inmutable).
+  if (err.sqlState === '45000') {
+    return res.status(409).json({ error: err.sqlMessage || 'Operación no permitida' });
+  }
 
-  const status = err.status || 500;
-  res.status(status).json({ error: err.message || 'Error interno del servidor' });
+  // Los 4xx los lanza el código a propósito con un mensaje para el usuario. Un 5xx
+  // es un fallo inesperado: el detalle (SQL, rutas, pila) queda solo en el log.
+  const status = err.status || err.statusCode || 500;
+  res.status(status).json({ error: status < 500 && err.message ? err.message : 'Error interno del servidor' });
 }
 
 // Express 4 does not catch rejected promises from async route handlers on

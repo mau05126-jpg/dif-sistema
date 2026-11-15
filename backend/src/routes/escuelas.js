@@ -1,0 +1,26 @@
+import { Router } from 'express';
+import { requireAuth } from '../middleware/auth.js';
+import { requireRole } from '../middleware/requireRole.js';
+import { asyncHandler } from '../middleware/errorHandler.js';
+import { subirDocumento } from '../middleware/subirDocumento.js';
+import { actualizar, alumnos, crear, list } from '../controllers/escuelasController.js';
+import { listarDeEscuela, subirAEscuela } from '../controllers/documentosController.js';
+
+const router = Router();
+router.use(requireAuth);
+
+// Catálogo: lectura para cualquier rol con sesión.
+router.get('/', asyncHandler(list));
+// Alta y edición del catálogo: Admin y Operador (cada cambio queda en la auditoría).
+router.post('/', requireRole('admin', 'operador'), asyncHandler(crear));
+router.put('/:cct', requireRole('admin', 'operador'), asyncHandler(actualizar));
+
+// Repositorio digital del plantel. Ver: todos los roles; subir: Admin y Operador
+// (requireRole antes de multer: un Consultor recibe 403 sin que el archivo se procese).
+// Ver, descargar y quitar un documento concreto: /api/documentos/:id (routes/documentos.js).
+// Desglose del plantel: alumnos activos del CCT con el estado de su expediente por ciclo.
+router.get('/:cct/alumnos', asyncHandler(alumnos));
+router.get('/:cct/documentos', asyncHandler(listarDeEscuela));
+router.post('/:cct/documentos', requireRole('admin', 'operador'), subirDocumento, asyncHandler(subirAEscuela));
+
+export default router;

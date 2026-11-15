@@ -6,3 +6,18 @@ dist/
 *.sqlite-wal
 *.sqlite-shm
 .DS_Store
+
+# Datos personales (padrón real de menores): nunca versionar hojas de cálculo
+Formatos de Entrega Octubre 26 (San Felipe del Progreso).xlsm
+*.xlsm
+*.xlsx
+*.xls
+
+# Documentos anexos de expedientes (datos personales): nunca versionar
+backend/storage/
+
+# Datos de idioma del OCR (se descargan una vez)
+backend/.cache/
+
+# Salida generada por graphify (grafo de conocimiento del código)
+graphify-out/

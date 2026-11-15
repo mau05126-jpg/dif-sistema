@@ -1,5 +1,5 @@
 :root {
-  --bg: #f4f5f7;
+  --bg: #f2f2f2;
   --surface: #ffffff;
   --text: #1a1d23;
   --muted: #6b7280;
@@ -37,11 +37,17 @@
   box-sizing: border-box;
 }
 
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
 body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font-family: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+  font-family: 'Nunito', 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
 }
 
 h1, h2, h3 {
@@ -68,8 +74,19 @@ h1, h2, h3 {
 }
 
 .navbar-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
   font-weight: 700;
   color: var(--primary);
+}
+
+.navbar-brand-logo {
+  height: 36px;
+  width: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
 }
 
 .navbar-links {
@@ -353,6 +370,18 @@ textarea:focus {
 .alert-error {
   background: var(--danger-bg);
   color: var(--danger);
+}
+
+.alert-info {
+  background: var(--badge-abierto-bg);
+  color: var(--badge-abierto);
+}
+
+fieldset.form-grid {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
 }
 
 .muted {

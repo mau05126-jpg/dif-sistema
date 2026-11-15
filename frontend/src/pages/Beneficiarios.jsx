@@ -1,39 +1,64 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import client from '../api/client.js';
 import AppLayout from '../components/AppLayout.jsx';
-import { ESCUELAS, GRADOS } from '../data/escuelas.js';
+import { useAuth } from '../context/AuthContext.jsx';
+import { canManage } from '../utils/roles.js';
+import { GRADOS } from '../data/escuelas.js';
 
 const PAGE_SIZE = 10;
 
+// Mismos campos que la ficha de Registro por PDF (columnas COLUMNAS_FICHA del backend);
+// escuela_nombre no se captura: el servidor lo toma del catálogo de escuelas.
 const EMPTY_FORM = {
   nombre: '',
   apellido_paterno: '',
   apellido_materno: '',
   curp: '',
-  escuela_cct: ESCUELAS[0].cct,
-  escuela_nombre: ESCUELAS[0].nombre,
-  grado: '3',
-  grupo: '',
-  tutor_nombre: '',
-  telefono: '',
-  municipio: '',
   fecha_nacimiento: '',
   genero: '',
   direccion: '',
-  notas: '',
+  municipio: '',
+  escuela_cct: '',
+  grado: '',
+  grupo: '',
+  peso: '',
+  talla: '',
+  tutor_nombre: '',
+  tutor_curp: '',
+  tutor_telefono: '',
 };
+
+// Dígito verificador de la CURP (misma regla que el backend y que RegistroPdf.jsx).
+const DIC_CURP = '0123456789ABCDEFGHIJKLMNÑOPQRSTUVWXYZ';
+function curpValida(curp) {
+  if (!/^[A-Z][AEIOUX][A-Z]{2}\d{6}[HMX][A-Z]{5}[A-Z\d]\d$/.test(curp)) return false;
+  let suma = 0;
+  for (let i = 0; i < 17; i += 1) suma += DIC_CURP.indexOf(curp[i]) * (18 - i);
+  return (10 - (suma % 10)) % 10 === Number(curp[17]);
+}
+
+// Error del backend "campo: mensaje" -> { campo: mensaje }
+function erroresPorCampo(errores = []) {
+  return Object.fromEntries(
+    errores.map((e) => {
+      const i = e.indexOf(':');
+      return i > 0 ? [e.slice(0, i).trim(), e.slice(i + 1).trim()] : ['_general', e];
+    })
+  );
+}
+
+// Minúsculas y sin acentos, para comparar "López" con "LOPEZ".
+function sinAcentos(texto) {
+  return String(texto || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
 
 function fullName(b) {
   return [b.nombre, b.apellido_paterno, b.apellido_materno].filter(Boolean).join(' ');
-}
-
-function initialsOf(nombre, apPaterno) {
-  return `${nombre?.[0] || ''}${apPaterno?.[0] || ''}`.toUpperCase();
-}
-
-function escuelaTurno(cct) {
-  return ESCUELAS.find((e) => e.cct === cct)?.turno || '';
 }
 
 function downloadCsv(filename, headers, rows) {
@@ -52,7 +77,10 @@ function downloadCsv(filename, headers, rows) {
 }
 
 export default function Beneficiarios() {
+  const { user } = useAuth();
+  const canWrite = canManage(user?.rol);
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
 
   const [allRows, setAllRows] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -67,11 +95,19 @@ export default function Beneficiarios() {
 
   const [modalMode, setModalMode] = useState(null); // 'create' | 'edit' | null
   const [editingRow, setEditingRow] = useState(null);
-  const [viewingRow, setViewingRow] = useState(null);
-  const [viewingCasos, setViewingCasos] = useState([]);
-  const [viewLoading, setViewLoading] = useState(false);
+
+  // Catálogo real de planteles (tabla `escuelas`) para el filtro de CCT y el formulario.
+  const [escuelas, setEscuelas] = useState([]);
+  const escuelaPorCct = useMemo(() => new Map(escuelas.map((e) => [e.cct, e])), [escuelas]);
 
   const searchRef = useRef(null);
+
+  useEffect(() => {
+    client
+      .get('/escuelas')
+      .then((res) => setEscuelas(res.data))
+      .catch(() => setEscuelas([]));
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -91,7 +127,7 @@ export default function Beneficiarios() {
   }, [load]);
 
   useEffect(() => {
-    if (searchParams.get('nuevo') === '1') {
+    if (searchParams.get('nuevo') === '1' && canWrite) {
       setModalMode('create');
       setSearchParams({}, { replace: true });
     }
@@ -108,23 +144,30 @@ export default function Beneficiarios() {
   }
 
   // ---- Client-side filtering, mirroring the mockup's own JS filter logic ----
+  // Búsqueda por palabras, en cualquier orden y sin distinguir acentos ni mayúsculas
+  // (misma regla que GET /api/beneficiarios?q=): "lopez juan" encuentra a JUAN LUIS LÓPEZ.
+  const textoDeBusqueda = useMemo(
+    () =>
+      new Map(
+        allRows.map((b) => [
+          b.id,
+          sinAcentos([b.nombre, b.apellido_paterno, b.apellido_materno, b.curp, b.escuela_cct, b.escuela_nombre, b.tutor_nombre].filter(Boolean).join(' ')),
+        ])
+      ),
+    [allRows]
+  );
   const filteredRows = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const palabras = sinAcentos(search).split(/\s+/).filter(Boolean);
     return allRows.filter((b) => {
-      const matchesQuery =
-        !q ||
-        [b.nombre, b.apellido_paterno, b.apellido_materno, b.curp, b.escuela_cct, b.escuela_nombre, b.tutor_nombre]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase()
-          .includes(q);
+      const texto = textoDeBusqueda.get(b.id) || '';
+      const matchesQuery = palabras.every((p) => texto.includes(p));
       const matchesCct = cctFilter === 'all' || b.escuela_cct === cctFilter;
       const matchesGrado = gradoFilter === 'all' || b.grado === gradoFilter;
       const matchesEstado =
         estadoFilter === 'all' || (estadoFilter === 'activo' ? b.activo === 1 : b.activo === 0);
       return matchesQuery && matchesCct && matchesGrado && matchesEstado;
     });
-  }, [allRows, search, cctFilter, gradoFilter, estadoFilter]);
+  }, [allRows, textoDeBusqueda, search, cctFilter, gradoFilter, estadoFilter]);
 
   useEffect(() => setPage(1), [search, cctFilter, gradoFilter, estadoFilter]);
 
@@ -160,24 +203,6 @@ export default function Beneficiarios() {
     }
   }
 
-  async function openView(row) {
-    setViewingRow(row);
-    setViewingCasos([]);
-    setViewLoading(true);
-    try {
-      const [detail, casos] = await Promise.all([
-        client.get(`/beneficiarios/${row.id}`),
-        client.get(`/beneficiarios/${row.id}/casos`),
-      ]);
-      setViewingRow(detail.data);
-      setViewingCasos(casos.data);
-    } catch {
-      // Keep the row data already on hand.
-    } finally {
-      setViewLoading(false);
-    }
-  }
-
   function openCreate() {
     setEditingRow(null);
     setModalMode('create');
@@ -193,15 +218,23 @@ export default function Beneficiarios() {
     setEditingRow(null);
   }
 
+  // Misma ficha, validación y cruce con el padrón que el Registro por PDF.
   async function handleSave(formValues) {
+    let data;
     if (modalMode === 'edit' && editingRow) {
-      await client.put(`/beneficiarios/${editingRow.id}`, formValues);
-      showNotice('success', `${formValues.nombre} ${formValues.apellido_paterno} fue actualizado correctamente.`);
+      ({ data } = await client.put(`/beneficiarios/${editingRow.id}/ficha`, formValues));
+      showNotice('success', `${fullName(data.beneficiario)} fue actualizado correctamente.`);
     } else {
-      await client.post('/beneficiarios', formValues);
-      showNotice('success', 'Beneficiario registrado exitosamente en el Padrón Escolar DIF 2026.');
+      ({ data } = await client.post('/beneficiarios/registro-manual', formValues));
+      showNotice(
+        'success',
+        data.accion === 'creado'
+          ? 'Beneficiario registrado exitosamente en el Padrón Escolar DIF 2026.'
+          : `${fullName(data.beneficiario)} ya estaba en el padrón; se actualizaron sus datos.`
+      );
     }
     await load();
+    return data;
   }
 
   function exportExcel() {
@@ -263,6 +296,7 @@ export default function Beneficiarios() {
               </h1>
               <p className="font-body-md text-body-md text-on-surface-variant">
                 Padrón nominal del subsistema alimentario escolar en San Felipe del Progreso, Estado de México.
+                Registro verificado contra RENAPO y catálogo oficial CCT de educación básica.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-space-md sm:flex-nowrap">
@@ -342,21 +376,36 @@ export default function Beneficiarios() {
                 onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={(e) => e.key === 'Escape' && setSearch('')}
                 placeholder="Buscar por CURP, Nombre o CCT..."
-                className="h-[42px] w-full rounded bg-surface-container-low pl-10 pr-space-md font-body-md text-body-md text-on-surface shadow-inner outline-none placeholder:text-on-surface-variant focus:bg-pure-white focus:ring-2 focus:ring-primary"
+                className="h-[42px] w-full rounded bg-surface-container-low pl-10 pr-space-md font-body-md text-body-md text-on-surface shadow-inner outline-none transition-colors placeholder:text-on-surface-variant focus:bg-pure-white focus:ring-2 focus:ring-primary"
               />
             </div>
             <div className="flex flex-wrap items-center gap-space-sm">
+              {canWrite && (
               <button
                 type="button"
                 onClick={openCreate}
-                className="flex h-[42px] items-center gap-space-xs rounded bg-primary-container px-space-md font-label-md text-label-md text-on-primary shadow-sm transition-colors hover:bg-deep-wine-dark"
+                className="flex h-[42px] items-center gap-space-xs rounded bg-primary-container px-space-md font-label-md text-label-md text-on-primary shadow-sm transition-[background-color,box-shadow] duration-200 hover:bg-deep-wine-dark hover:shadow-md active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warm-sand focus-visible:ring-offset-2"
               >
                 <span className="material-symbols-outlined text-[20px]">person_add</span>
                 <span>+ Nuevo Beneficiario</span>
               </button>
+              )}
+              {canWrite && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/beneficiarios/registro-pdf')}
+                  className="flex h-[42px] items-center gap-space-xs rounded bg-pure-white px-space-md font-label-md text-label-md text-primary-container shadow-sm transition-colors hover:bg-primary-fixed/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-container"
+                  style={{ boxShadow: 'inset 0 0 0 1.5px #8C1642' }}
+                >
+                  <span aria-hidden="true" className="material-symbols-outlined text-[20px]">document_scanner</span>
+                  <span>Registro por PDF</span>
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => comingSoon('Biblioteca Digital CCT')}
+                onClick={() =>
+                  navigate(cctFilter !== 'all' ? `/escuelas?cct=${encodeURIComponent(cctFilter)}#repositorio` : '/escuelas#repositorio')
+                }
                 className="flex h-[42px] items-center gap-space-xs rounded bg-pure-white px-space-md font-label-md text-label-md text-primary shadow-sm transition-colors hover:bg-surface-container"
                 style={{ boxShadow: 'inset 0 0 0 1.5px #D9BFA0' }}
               >
@@ -392,52 +441,67 @@ export default function Beneficiarios() {
               <label htmlFor="filter-cct" className="font-label-sm text-label-sm uppercase text-on-surface-variant">
                 Plantel Educativo / CCT
               </label>
-              <select
-                id="filter-cct"
-                value={cctFilter}
-                onChange={(e) => setCctFilter(e.target.value)}
-                className="h-[40px] w-full cursor-pointer appearance-none rounded bg-surface-container-low px-space-sm font-body-sm text-body-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary"
-              >
-                <option value="all">Todos los planteles ({plantelesActivos})</option>
-                {ESCUELAS.map((e) => (
-                  <option key={e.cct} value={e.cct}>
-                    {e.cct} - {e.nombre}
-                  </option>
-                ))}
-              </select>
+              <div className="relative">
+                <select
+                  id="filter-cct"
+                  value={cctFilter}
+                  onChange={(e) => setCctFilter(e.target.value)}
+                  className="h-[40px] w-full cursor-pointer appearance-none rounded bg-surface-container-low pl-space-sm pr-8 font-body-sm text-body-sm text-on-surface transition-colors hover:bg-surface-container focus:bg-pure-white focus:outline-none focus:ring-2 focus:ring-primary"
+                >
+                  <option value="all">Todos los planteles ({plantelesActivos})</option>
+                  {escuelas.map((e) => (
+                    <option key={e.cct} value={e.cct}>
+                      {e.cct} - {e.nombre}
+                    </option>
+                  ))}
+                </select>
+                <span className="material-symbols-outlined pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[20px] text-on-surface-variant">
+                  expand_more
+                </span>
+              </div>
             </div>
             <div className="flex flex-col gap-1">
               <label htmlFor="filter-grade" className="font-label-sm text-label-sm uppercase text-on-surface-variant">
                 Grado Escolar
               </label>
-              <select
-                id="filter-grade"
-                value={gradoFilter}
-                onChange={(e) => setGradoFilter(e.target.value)}
-                className="h-[40px] w-full cursor-pointer appearance-none rounded bg-surface-container-low px-space-sm font-body-sm text-body-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary"
-              >
-                <option value="all">Todos (1° a 6° Primaria)</option>
-                {GRADOS.map((g) => (
-                  <option key={g} value={g}>
-                    {g}° Grado Primaria
-                  </option>
-                ))}
-              </select>
+              <div className="relative">
+                <select
+                  id="filter-grade"
+                  value={gradoFilter}
+                  onChange={(e) => setGradoFilter(e.target.value)}
+                  className="h-[40px] w-full cursor-pointer appearance-none rounded bg-surface-container-low pl-space-sm pr-8 font-body-sm text-body-sm text-on-surface transition-colors hover:bg-surface-container focus:bg-pure-white focus:outline-none focus:ring-2 focus:ring-primary"
+                >
+                  <option value="all">Todos (1° a 6° Primaria)</option>
+                  {GRADOS.map((g) => (
+                    <option key={g} value={g}>
+                      {g}° Grado Primaria
+                    </option>
+                  ))}
+                </select>
+                <span className="material-symbols-outlined pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[20px] text-on-surface-variant">
+                  expand_more
+                </span>
+              </div>
             </div>
             <div className="flex flex-col gap-1">
               <label htmlFor="filter-status" className="font-label-sm text-label-sm uppercase text-on-surface-variant">
                 Estatus en Padrón
               </label>
-              <select
-                id="filter-status"
-                value={estadoFilter}
-                onChange={(e) => setEstadoFilter(e.target.value)}
-                className="h-[40px] w-full cursor-pointer appearance-none rounded bg-surface-container-low px-space-sm font-body-sm text-body-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary"
-              >
-                <option value="all">Todos los estados</option>
-                <option value="activo">Activo (Vigente)</option>
-                <option value="inactivo">Inactivo / Baja</option>
-              </select>
+              <div className="relative">
+                <select
+                  id="filter-status"
+                  value={estadoFilter}
+                  onChange={(e) => setEstadoFilter(e.target.value)}
+                  className="h-[40px] w-full cursor-pointer appearance-none rounded bg-surface-container-low pl-space-sm pr-8 font-body-sm text-body-sm text-on-surface transition-colors hover:bg-surface-container focus:bg-pure-white focus:outline-none focus:ring-2 focus:ring-primary"
+                >
+                  <option value="all">Todos los estados</option>
+                  <option value="activo">Activo (Vigente)</option>
+                  <option value="inactivo">Inactivo / Baja</option>
+                </select>
+                <span className="material-symbols-outlined pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[20px] text-on-surface-variant">
+                  expand_more
+                </span>
+              </div>
             </div>
             <div className="flex flex-col justify-end gap-1">
               <button
@@ -486,16 +550,16 @@ export default function Beneficiarios() {
               </tr>
             </thead>
             <tbody>
-              {loading && (
-                <tr>
-                  <td colSpan={6} className="px-space-md py-10 text-center text-on-surface-variant">
-                    <span className="inline-flex items-center gap-2">
-                      <span className="material-symbols-outlined animate-spin">progress_activity</span>
-                      Cargando padrón...
-                    </span>
-                  </td>
-                </tr>
-              )}
+              {loading &&
+                [0, 1, 2, 3, 4].map((i) => (
+                  <tr key={i} aria-hidden="true" className={i % 2 === 0 ? 'bg-pure-white' : 'bg-surface-container-low/40'}>
+                    {['w-36', 'w-48', 'w-40', 'mx-auto w-12', 'mx-auto w-16', 'ml-auto w-28'].map((w, j) => (
+                      <td key={j} className="px-space-md py-4">
+                        <div className={`h-3.5 rounded bg-surface-container motion-safe:animate-pulse ${w}`} />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
               {!loading && pageRows.length === 0 && (
                 <tr>
                   <td colSpan={6} className="px-space-md py-12">
@@ -543,7 +607,8 @@ export default function Beneficiarios() {
                         </span>
                         {row.escuela_cct && (
                           <span className="font-data-mono-sm text-data-mono-sm text-on-surface-variant">
-                            CCT: {row.escuela_cct} · {escuelaTurno(row.escuela_cct)}
+                            CCT: {row.escuela_cct}
+                            {escuelaPorCct.get(row.escuela_cct)?.turno ? ` · ${escuelaPorCct.get(row.escuela_cct).turno}` : ''}
                           </span>
                         )}
                       </div>
@@ -568,36 +633,33 @@ export default function Beneficiarios() {
                       <div className="inline-flex items-center gap-1">
                         <button
                           type="button"
-                          onClick={() => openView(row)}
-                          title="Ver Ficha Técnica"
-                          className="cursor-pointer rounded bg-surface-container-low px-2 py-1 font-label-sm text-label-sm text-on-surface transition-colors hover:bg-surface-container"
+                          onClick={() => navigate(`/beneficiarios/${row.id}`)}
+                          title="Ver perfil e historial de expedientes"
+                          className="cursor-pointer rounded bg-surface-container-low px-2 py-1 font-label-sm text-label-sm text-on-surface transition-colors hover:bg-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-container"
                         >
                           Ver
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => openEdit(row)}
-                          title="Editar Datos"
-                          className="cursor-pointer rounded bg-surface-container-low px-2 py-1 font-label-sm text-label-sm text-on-surface transition-colors hover:bg-surface-container"
-                        >
-                          Editar
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => comingSoon('Expediente Digital CCT')}
-                          title="Expediente Digital CCT"
-                          className="cursor-pointer rounded bg-surface-container-low px-2 py-1 font-label-sm text-label-sm text-tertiary transition-colors hover:bg-warm-sand/20"
-                        >
-                          Expediente 📁
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(row)}
-                          title="Eliminar Registro"
-                          className="flex h-7 w-7 cursor-pointer items-center justify-center rounded bg-error-container text-status-danger transition-colors hover:bg-status-danger hover:text-pure-white"
-                        >
-                          <span className="material-symbols-outlined text-[16px]">delete</span>
-                        </button>
+                        {canWrite && (
+                          <button
+                            type="button"
+                            onClick={() => openEdit(row)}
+                            title="Editar Datos"
+                            className="cursor-pointer rounded bg-surface-container-low px-2 py-1 font-label-sm text-label-sm text-on-surface transition-colors hover:bg-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-container"
+                          >
+                            Editar
+                          </button>
+                        )}
+                        {canWrite && (
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(row)}
+                            title="Eliminar Registro"
+                            aria-label={`Eliminar a ${fullName(row)} del padrón`}
+                            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded bg-error-container text-status-danger transition-colors hover:bg-status-danger hover:text-pure-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-status-danger"
+                          >
+                            <span className="material-symbols-outlined text-[16px]">delete</span>
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -636,6 +698,7 @@ export default function Beneficiarios() {
                     key={n}
                     type="button"
                     onClick={() => setPage(n)}
+                    aria-current={n === page ? 'page' : undefined}
                     className={`flex h-8 w-8 items-center justify-center rounded font-data-mono-md text-data-mono-md transition-colors ${
                       n === page
                         ? 'bg-primary text-on-primary shadow-xs'
@@ -660,29 +723,16 @@ export default function Beneficiarios() {
       </div>
 
       {modalMode && (
-        <BeneficiaryModal mode={modalMode} initial={editingRow} onClose={closeModal} onSave={handleSave} />
+        <BeneficiaryModal mode={modalMode} initial={editingRow} escuelas={escuelas} onClose={closeModal} onSave={handleSave} />
       )}
 
-      {viewingRow && (
-        <DetailModal
-          row={viewingRow}
-          casos={viewingCasos}
-          loading={viewLoading}
-          onClose={() => setViewingRow(null)}
-          onEdit={() => {
-            const row = viewingRow;
-            setViewingRow(null);
-            openEdit(row);
-          }}
-        />
-      )}
     </AppLayout>
   );
 }
 
 function SparkCard({ label, value, sub, subColor, icon, iconColor, iconBg }) {
   return (
-    <div className="flex items-center justify-between rounded-lg bg-pure-white p-space-md shadow-sm">
+    <div className="flex items-center justify-between rounded-lg bg-pure-white p-space-md shadow-sm transition-shadow duration-200 hover:shadow-md">
       <div className="flex flex-col">
         <span className="font-label-sm text-label-sm uppercase text-on-surface-variant">{label}</span>
         <span className="mt-1 font-data-mono-lg text-data-mono-lg font-bold text-on-surface">{value}</span>
@@ -695,12 +745,18 @@ function SparkCard({ label, value, sub, subColor, icon, iconColor, iconBg }) {
   );
 }
 
-function BeneficiaryModal({ mode, initial, onClose, onSave }) {
-  const [form, setForm] = useState(() => (initial ? { ...EMPTY_FORM, ...initial } : EMPTY_FORM));
+function BeneficiaryModal({ mode, initial, escuelas, onClose, onSave }) {
+  const [form, setForm] = useState(() =>
+    initial
+      ? Object.fromEntries(Object.keys(EMPTY_FORM).map((k) => [k, initial[k] == null ? '' : String(initial[k])]))
+      : EMPTY_FORM
+  );
   const [fieldErrors, setFieldErrors] = useState({});
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [resultado, setResultado] = useState(null);
+  const escuelaPorCct = useMemo(() => new Map(escuelas.map((e) => [e.cct, e])), [escuelas]);
 
   useEffect(() => {
     function onKeyDown(e) {
@@ -710,30 +766,34 @@ function BeneficiaryModal({ mode, initial, onClose, onSave }) {
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
 
+  // Con advertencias del cruce con el padrón el modal queda abierto para leerlas.
   useEffect(() => {
-    if (!success) return undefined;
+    if (!success || resultado?.advertencias?.length) return undefined;
     const t = setTimeout(onClose, 1400);
     return () => clearTimeout(t);
-  }, [success, onClose]);
+  }, [success, resultado, onClose]);
 
   function set(field, value) {
     setForm((f) => ({ ...f, [field]: value }));
     setFieldErrors((fe) => ({ ...fe, [field]: undefined }));
   }
 
-  function setEscuela(cct) {
-    const esc = ESCUELAS.find((e) => e.cct === cct);
-    setForm((f) => ({ ...f, escuela_cct: cct, escuela_nombre: esc?.nombre || '' }));
-  }
-
+  // Mismas reglas que la ficha de Registro por PDF (el servidor vuelve a validar todo).
   function validate() {
     const errs = {};
     if (!form.nombre.trim()) errs.nombre = 'Requerido';
     if (!form.apellido_paterno.trim()) errs.apellido_paterno = 'Requerido';
-    if (form.curp && form.curp.trim().length !== 18) errs.curp = 'Debe tener 18 caracteres';
-    if (!form.grupo.trim()) errs.grupo = 'Requerido';
-    if (!form.tutor_nombre.trim()) errs.tutor_nombre = 'Requerido';
-    if (form.telefono && !/^\d{7,10}$/.test(form.telefono.trim())) errs.telefono = 'Solo dígitos (7 a 10)';
+    if (!form.curp.trim()) errs.curp = 'Requerida para identificar al beneficiario';
+    else if (!curpValida(form.curp.trim())) errs.curp = 'Dígito verificador o formato incorrecto';
+    if (form.tutor_curp && !curpValida(form.tutor_curp.trim())) errs.tutor_curp = 'Dígito verificador o formato incorrecto';
+    if (form.curp && form.tutor_curp && form.curp === form.tutor_curp) errs.tutor_curp = 'No puede ser igual a la del alumno';
+    const nivel = escuelaPorCct.get(form.escuela_cct)?.nivel;
+    if (form.grado && /preescolar|secundaria/i.test(nivel || '') && Number(form.grado) > 3) errs.grado = `${nivel} solo tiene 3 grados`;
+    if (form.tutor_telefono && !/^\d{10}$/.test(form.tutor_telefono)) errs.tutor_telefono = 'Debe tener 10 dígitos';
+    const kg = Number(form.peso);
+    if (form.peso !== '' && (Number.isNaN(kg) || kg < 8 || kg > 150)) errs.peso = 'Entre 8 y 150 kg';
+    const cm = Number(form.talla);
+    if (form.talla !== '' && (Number.isNaN(cm) || cm < 50 || cm > 220)) errs.talla = 'Entre 50 y 220 cm';
     setFieldErrors(errs);
     return Object.keys(errs).length === 0;
   }
@@ -744,10 +804,16 @@ function BeneficiaryModal({ mode, initial, onClose, onSave }) {
     if (!validate()) return;
     setSaving(true);
     try {
-      await onSave({ ...form, curp: form.curp ? form.curp.trim().toUpperCase() : null });
+      setResultado(await onSave(form));
       setSuccess(true);
     } catch (err) {
-      setFormError(err.response?.data?.error || 'No se pudo guardar el registro. Intente nuevamente.');
+      const d = err.response?.data;
+      const porCampo = erroresPorCampo(d?.errores);
+      setFieldErrors(porCampo);
+      setFormError(
+        porCampo._general || (d?.errores?.length ? 'Corrija los campos marcados y vuelva a guardar.' : d?.error) ||
+          'No se pudo guardar el registro. Intente nuevamente.'
+      );
     } finally {
       setSaving(false);
     }
@@ -764,10 +830,10 @@ function BeneficiaryModal({ mode, initial, onClose, onSave }) {
             <span className="material-symbols-outlined text-[24px] text-warm-sand">person_add</span>
             <div>
               <h3 className="font-headline-sm text-headline-sm leading-tight text-on-primary">
-                {mode === 'edit' ? 'Editar Beneficiario Escolar' : 'Alta de Beneficiario Escolar'}
+                {mode === 'edit' ? 'Editar Beneficiario' : 'Registrar Nuevo Beneficiario'}
               </h3>
               <p className="font-data-mono-sm text-data-mono-sm text-warm-sand">
-                Cotejo oficial con RENAPO y CCT San Felipe del Progreso
+                Padrón Escolar de Desayunos Calientes y Fríos • Sistema DIF
               </p>
             </div>
           </div>
@@ -787,161 +853,245 @@ function BeneficiaryModal({ mode, initial, onClose, onSave }) {
         )}
 
         {success ? (
-          <div className="m-space-lg flex items-center gap-2 rounded bg-status-success/10 px-space-md py-space-md font-label-md text-label-md font-semibold text-status-success">
-            <span className="material-symbols-outlined">check_circle</span>
-            {mode === 'edit'
-              ? 'Beneficiario actualizado correctamente.'
-              : 'Beneficiario registrado exitosamente en el Padrón Escolar DIF 2026.'}
+          <div className="m-space-lg flex flex-col gap-space-sm">
+            <div className="flex items-center gap-2 rounded bg-status-success/10 px-space-md py-space-md font-label-md text-label-md font-semibold text-status-success">
+              <span className="material-symbols-outlined">check_circle</span>
+              {mode === 'edit'
+                ? 'Beneficiario actualizado correctamente.'
+                : resultado?.accion === 'actualizado'
+                  ? 'El alumno ya estaba en el padrón: se actualizaron sus datos.'
+                  : 'Beneficiario registrado exitosamente en el Padrón Escolar DIF 2026.'}
+            </div>
+            {resultado?.vinculacion?.descripcion && (
+              <p className="font-body-sm text-body-sm text-on-surface-variant">{resultado.vinculacion.descripcion}</p>
+            )}
+            {resultado?.advertencias?.map((a) => (
+              <div
+                key={a}
+                className="flex items-start gap-2 rounded bg-tertiary-fixed/30 px-space-md py-space-sm font-body-sm text-body-sm text-on-surface"
+              >
+                <span aria-hidden="true" className="material-symbols-outlined shrink-0 text-[18px] text-status-warning">warning</span>
+                <span>{a}</span>
+              </div>
+            ))}
+            {resultado?.advertencias?.length > 0 && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="h-[40px] cursor-pointer rounded bg-primary-container px-space-lg font-label-md text-label-md text-on-primary shadow-sm transition-colors hover:bg-deep-wine-dark"
+                >
+                  Entendido
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           <form className="flex flex-col gap-space-md overflow-y-auto p-space-lg" onSubmit={handleSubmit}>
-            <div className="grid grid-cols-1 gap-space-md md:grid-cols-2">
-              <Field label="CURP del Alumno (18 Caracteres)" error={fieldErrors.curp}>
-                <input
-                  className={inputClass(fieldErrors.curp) + ' font-data-mono-md text-data-mono-md uppercase tracking-wider'}
-                  maxLength={18}
-                  value={form.curp}
-                  onChange={(e) => set('curp', e.target.value.toUpperCase())}
-                  placeholder="EJ: HECJ150428HMCXNR02"
-                />
-              </Field>
-              <Field label="Nombre(s) Completo(s)" required error={fieldErrors.nombre}>
-                <input
-                  className={inputClass(fieldErrors.nombre)}
-                  value={form.nombre}
-                  onChange={(e) => set('nombre', e.target.value)}
-                  placeholder="Ej: José Manuel"
-                />
-              </Field>
-            </div>
-
-            <div className="grid grid-cols-1 gap-space-md md:grid-cols-2">
-              <Field label="Primer Apellido (Paterno)" required error={fieldErrors.apellido_paterno}>
-                <input
-                  className={inputClass(fieldErrors.apellido_paterno)}
-                  value={form.apellido_paterno}
-                  onChange={(e) => set('apellido_paterno', e.target.value)}
-                  placeholder="Ej: Hernández"
-                />
-              </Field>
-              <Field label="Segundo Apellido (Materno)">
-                <input
-                  className={inputClass()}
-                  value={form.apellido_materno}
-                  onChange={(e) => set('apellido_materno', e.target.value)}
-                  placeholder="Ej: Cruz"
-                />
-              </Field>
-            </div>
-
-            <div className="grid grid-cols-1 gap-space-md sm:grid-cols-2 md:grid-cols-4">
-              <div className="md:col-span-2">
-                <Field label="Plantel CCT de Asignación">
-                  <select className={inputClass()} value={form.escuela_cct} onChange={(e) => setEscuela(e.target.value)}>
-                    {ESCUELAS.map((esc) => (
-                      <option key={esc.cct} value={esc.cct}>
-                        {esc.cct} - {esc.nombre}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
+            <div className="flex items-start gap-space-sm rounded-lg bg-tertiary-fixed/30 p-space-md">
+              <span className="material-symbols-outlined mt-0.5 shrink-0 text-[20px] text-status-warning">info</span>
+              <div className="flex flex-col text-on-surface">
+                <span className="font-label-md text-label-md">Criterio de Validación Estatal</span>
+                <p className="font-body-sm text-body-sm text-on-surface-variant">
+                  Los campos marcados con asterisco rojo (<span className="font-semibold text-status-danger">*</span>)
+                  son de carácter obligatorio para la validación ante el DIF Estatal y la dispersión de raciones.
+                </p>
               </div>
-              <Field label="Grado">
-                <select className={inputClass()} value={form.grado} onChange={(e) => set('grado', e.target.value)}>
-                  {GRADOS.map((g) => (
-                    <option key={g} value={g}>
-                      {g}°
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field label="Grupo" required error={fieldErrors.grupo}>
-                <input
-                  className={`${inputClass(fieldErrors.grupo)} text-center uppercase`}
-                  maxLength={2}
-                  value={form.grupo}
-                  onChange={(e) => set('grupo', e.target.value.toUpperCase())}
-                  placeholder="A"
-                />
-              </Field>
             </div>
 
-            <Field label="Nombre Completo del Padre, Madre o Tutor Legal" required error={fieldErrors.tutor_nombre}>
-              <input
-                className={inputClass(fieldErrors.tutor_nombre)}
-                value={form.tutor_nombre}
-                onChange={(e) => set('tutor_nombre', e.target.value)}
-                placeholder="Ej: María Elena Cruz Segundo"
-              />
-            </Field>
-
-            <div className="flex items-start gap-space-sm rounded-lg bg-warm-sand/20 p-space-md">
-              <span className="material-symbols-outlined mt-0.5 text-[20px] text-tertiary">policy</span>
-              <p className="font-label-sm text-label-sm leading-normal text-on-surface">
-                Al registrar al beneficiario se genera automáticamente la asignación de porción nutricional diaria
-                bajo las Reglas de Operación 2026 del DIF Municipal San Felipe del Progreso.
-              </p>
-            </div>
-
-            <div className="border-t border-border-subtle pt-space-md">
-              <span className="font-label-sm text-label-sm font-bold uppercase tracking-wider text-primary-container">
-                Contacto y Domicilio
-              </span>
-              <div className="mt-space-sm grid grid-cols-1 gap-space-md sm:grid-cols-2">
-                <Field label="Teléfono de Contacto" error={fieldErrors.telefono}>
+            <Seccion titulo="Datos del alumno" icono="child_care">
+              <div className="grid grid-cols-1 gap-space-md md:grid-cols-2">
+                <Field label="Nombre(s)" required error={fieldErrors.nombre}>
                   <input
-                    className={inputClass(fieldErrors.telefono)}
-                    maxLength={10}
-                    value={form.telefono}
-                    onChange={(e) => set('telefono', e.target.value.replace(/[^\d]/g, ''))}
-                    placeholder="7121234567"
+                    className={inputClass(fieldErrors.nombre) + ' uppercase'}
+                    maxLength={255}
+                    value={form.nombre}
+                    onChange={(e) => set('nombre', e.target.value.toUpperCase())}
+                    placeholder="Ej: JOSÉ MANUEL"
                   />
                 </Field>
-                <Field label="Municipio">
+                <Field label="Primer apellido" required error={fieldErrors.apellido_paterno}>
                   <input
-                    className={inputClass()}
-                    value={form.municipio}
-                    onChange={(e) => set('municipio', e.target.value)}
-                    placeholder="San Felipe del Progreso"
+                    className={inputClass(fieldErrors.apellido_paterno) + ' uppercase'}
+                    maxLength={255}
+                    value={form.apellido_paterno}
+                    onChange={(e) => set('apellido_paterno', e.target.value.toUpperCase())}
+                    placeholder="Ej: HERNÁNDEZ"
                   />
                 </Field>
-                <Field label="Fecha de Nacimiento">
+                <Field label="Segundo apellido" error={fieldErrors.apellido_materno}>
+                  <input
+                    className={inputClass(fieldErrors.apellido_materno) + ' uppercase'}
+                    maxLength={255}
+                    value={form.apellido_materno}
+                    onChange={(e) => set('apellido_materno', e.target.value.toUpperCase())}
+                    placeholder="Ej: CRUZ"
+                  />
+                </Field>
+                <Field label="CURP del alumno" required error={fieldErrors.curp}>
+                  <input
+                    className={inputClass(fieldErrors.curp) + ' font-data-mono-md text-data-mono-md uppercase tracking-wider'}
+                    maxLength={18}
+                    value={form.curp}
+                    onChange={(e) => set('curp', e.target.value.toUpperCase().trim())}
+                    placeholder="EJ: HECJ150428HMCXNR02"
+                  />
+                </Field>
+                <Field label="Fecha de nacimiento" error={fieldErrors.fecha_nacimiento}>
                   <input
                     type="date"
-                    className={inputClass()}
+                    className={inputClass(fieldErrors.fecha_nacimiento)}
                     value={form.fecha_nacimiento}
                     onChange={(e) => set('fecha_nacimiento', e.target.value)}
                   />
                 </Field>
-                <Field label="Género">
-                  <select className={inputClass()} value={form.genero} onChange={(e) => set('genero', e.target.value)}>
+                <Field label="Género" error={fieldErrors.genero}>
+                  <select className={inputClass(fieldErrors.genero)} value={form.genero} onChange={(e) => set('genero', e.target.value)}>
                     <option value="">Seleccionar...</option>
                     <option value="Masculino">Masculino</option>
                     <option value="Femenino">Femenino</option>
-                    <option value="Otro">Otro</option>
                   </select>
                 </Field>
               </div>
-              <div className="mt-space-md">
-                <Field label="Dirección">
+              <p className="mt-space-xs font-body-sm text-[11px] text-on-surface-variant">
+                Si deja vacías la fecha de nacimiento o el género, se toman de la CURP.
+              </p>
+            </Seccion>
+
+            <Seccion titulo="Domicilio del alumno" icono="home">
+              <div className="grid grid-cols-1 gap-space-md md:grid-cols-3">
+                <div className="md:col-span-2">
+                  <Field label="Dirección (calle, número, colonia / barrio, C.P.)" error={fieldErrors.direccion}>
+                    <input
+                      className={inputClass(fieldErrors.direccion) + ' uppercase'}
+                      maxLength={255}
+                      value={form.direccion}
+                      onChange={(e) => set('direccion', e.target.value.toUpperCase())}
+                      placeholder="Calle, número, colonia, C.P."
+                    />
+                  </Field>
+                </div>
+                <Field label="Municipio" error={fieldErrors.municipio}>
                   <input
-                    className={inputClass()}
-                    value={form.direccion}
-                    onChange={(e) => set('direccion', e.target.value)}
-                    placeholder="Calle, número, colonia"
+                    className={inputClass(fieldErrors.municipio) + ' uppercase'}
+                    maxLength={255}
+                    value={form.municipio}
+                    onChange={(e) => set('municipio', e.target.value.toUpperCase())}
+                    placeholder="SAN FELIPE DEL PROGRESO"
                   />
                 </Field>
               </div>
-              <div className="mt-space-md">
-                <Field label="Notas">
-                  <textarea
-                    className={`${inputClass()} h-20 resize-none`}
-                    value={form.notas}
-                    onChange={(e) => set('notas', e.target.value)}
-                    placeholder="Observaciones relevantes..."
+            </Seccion>
+
+            <Seccion titulo="Escuela y somatometría" icono="school">
+              <div className="grid grid-cols-1 gap-space-md sm:grid-cols-2 md:grid-cols-4">
+                <div className="sm:col-span-2">
+                  <Field label="CCT de la escuela" error={fieldErrors.escuela_cct}>
+                    <select
+                      className={inputClass(fieldErrors.escuela_cct)}
+                      value={form.escuela_cct}
+                      onChange={(e) => set('escuela_cct', e.target.value)}
+                    >
+                      <option value="">Seleccionar plantel...</option>
+                      {escuelas.map((esc) => (
+                        <option key={esc.cct} value={esc.cct}>
+                          {esc.cct} - {esc.nombre}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                </div>
+                <Field label="Grado" error={fieldErrors.grado}>
+                  <select className={inputClass(fieldErrors.grado)} value={form.grado} onChange={(e) => set('grado', e.target.value)}>
+                    <option value="">—</option>
+                    {GRADOS.map((g) => (
+                      <option key={g} value={g}>
+                        {g}°
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Grupo" error={fieldErrors.grupo}>
+                  <input
+                    className={`${inputClass(fieldErrors.grupo)} text-center uppercase`}
+                    maxLength={2}
+                    value={form.grupo}
+                    onChange={(e) => set('grupo', e.target.value.toUpperCase())}
+                    placeholder="A"
+                  />
+                </Field>
+                <div className="sm:col-span-2">
+                  <Field label="Peso (kg)" error={fieldErrors.peso}>
+                    <input
+                      type="number"
+                      min="8"
+                      max="150"
+                      step="0.1"
+                      className={inputClass(fieldErrors.peso) + ' font-data-mono-md text-data-mono-md'}
+                      value={form.peso}
+                      onChange={(e) => set('peso', e.target.value)}
+                      placeholder="28.5"
+                    />
+                  </Field>
+                </div>
+                <div className="sm:col-span-2">
+                  <Field label="Talla (cm)" error={fieldErrors.talla}>
+                    <input
+                      type="number"
+                      min="50"
+                      max="220"
+                      step="0.1"
+                      className={inputClass(fieldErrors.talla) + ' font-data-mono-md text-data-mono-md'}
+                      value={form.talla}
+                      onChange={(e) => set('talla', e.target.value)}
+                      placeholder="124"
+                    />
+                  </Field>
+                </div>
+              </div>
+            </Seccion>
+
+            <Seccion titulo="Padre, madre o tutor" icono="family_restroom">
+              <div className="grid grid-cols-1 gap-space-md md:grid-cols-2">
+                <div className="md:col-span-2">
+                  <Field label="Nombre completo del tutor" error={fieldErrors.tutor_nombre}>
+                    <input
+                      className={inputClass(fieldErrors.tutor_nombre) + ' uppercase'}
+                      maxLength={255}
+                      value={form.tutor_nombre}
+                      onChange={(e) => set('tutor_nombre', e.target.value.toUpperCase())}
+                      placeholder="Ej: MARÍA ELENA CRUZ SEGUNDO"
+                    />
+                  </Field>
+                </div>
+                <Field label="CURP del tutor" error={fieldErrors.tutor_curp}>
+                  <input
+                    className={inputClass(fieldErrors.tutor_curp) + ' font-data-mono-md text-data-mono-md uppercase tracking-wider'}
+                    maxLength={18}
+                    value={form.tutor_curp}
+                    onChange={(e) => set('tutor_curp', e.target.value.toUpperCase().trim())}
+                    placeholder="TUTM800514MDFRRN01"
+                  />
+                </Field>
+                <Field label="Teléfono del tutor (10 dígitos)" error={fieldErrors.tutor_telefono}>
+                  <input
+                    inputMode="numeric"
+                    className={inputClass(fieldErrors.tutor_telefono) + ' font-data-mono-md text-data-mono-md'}
+                    maxLength={10}
+                    value={form.tutor_telefono}
+                    onChange={(e) => set('tutor_telefono', e.target.value.replace(/\D/g, ''))}
+                    placeholder="7121234567"
                   />
                 </Field>
               </div>
+            </Seccion>
+
+            <div className="flex items-start gap-space-sm rounded-lg bg-warm-sand/20 p-space-md">
+              <span className="material-symbols-outlined mt-0.5 text-[20px] text-tertiary">policy</span>
+              <p className="font-label-sm text-label-sm leading-normal text-on-surface">
+                Se valida y guarda igual que el Registro por PDF: si el alumno ya está en el padrón (por CURP, CURP salvo
+                homoclave, o nombre y fecha de nacimiento) se actualizan sus datos en lugar de duplicarlo.
+              </p>
             </div>
 
             <div className="flex items-center justify-end gap-space-sm pt-2">
@@ -968,6 +1118,18 @@ function BeneficiaryModal({ mode, initial, onClose, onSave }) {
   );
 }
 
+function Seccion({ titulo, icono, children }) {
+  return (
+    <div className="border-t border-border-subtle pt-space-md">
+      <span className="mb-space-sm flex items-center gap-1 font-label-sm text-label-sm font-bold uppercase tracking-wider text-primary-container">
+        <span aria-hidden="true" className="material-symbols-outlined text-[18px]">{icono}</span>
+        {titulo}
+      </span>
+      {children}
+    </div>
+  );
+}
+
 function Field({ label, required, error, children }) {
   return (
     <label className="flex flex-col gap-1">
@@ -984,116 +1146,4 @@ function inputClass(error) {
   return `h-[42px] w-full rounded px-space-sm font-body-md text-body-md text-on-surface shadow-inner outline-none transition focus:ring-2 ${
     error ? 'bg-error-container/40 focus:ring-status-danger' : 'bg-surface-container-low focus:ring-primary'
   }`;
-}
-
-function DetailModal({ row, casos, loading, onClose, onEdit }) {
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-inverse-surface/60 p-space-md backdrop-blur-sm"
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div className="my-auto w-full max-w-xl overflow-hidden rounded-xl bg-pure-white shadow-2xl">
-        <div className="flex items-center justify-between bg-primary-container p-space-md text-on-primary">
-          <div className="flex items-center gap-space-sm">
-            <span className="material-symbols-outlined text-[24px] text-warm-sand">badge</span>
-            <h3 className="font-headline-sm text-headline-sm text-on-primary">Ficha Técnica de Beneficiario</h3>
-          </div>
-          <button type="button" onClick={onClose} className="rounded p-1 text-pure-white hover:text-warm-sand">
-            <span className="material-symbols-outlined text-[24px]">close</span>
-          </button>
-        </div>
-
-        <div className="flex flex-col gap-space-md p-space-lg">
-          <div className="flex items-center gap-space-md rounded bg-surface-container-low p-space-sm">
-            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary-fixed font-headline-sm text-headline-sm text-primary-container">
-              {initialsOf(row.nombre, row.apellido_paterno)}
-            </div>
-            <div className="flex flex-col">
-              <h4 className="font-headline-sm text-headline-sm text-on-surface">{fullName(row)}</h4>
-              <span className="font-data-mono-sm text-data-mono-sm text-primary">{row.curp || 'Sin CURP registrada'}</span>
-            </div>
-            <div className="ml-auto">
-              {row.activo ? (
-                <span className="rounded bg-secondary px-2.5 py-0.5 font-label-sm text-label-sm font-semibold text-pure-white">
-                  Activo
-                </span>
-              ) : (
-                <span className="rounded bg-surface-container-high px-2.5 py-0.5 font-label-sm text-label-sm font-semibold text-on-surface-variant">
-                  Inactivo
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-space-md">
-            <InfoBlock label="Escuela" value={row.escuela_nombre} sub={row.escuela_cct} />
-            <InfoBlock label="Grado y Grupo" value={row.grado ? `${row.grado}° - Grupo ${row.grupo || '—'}` : '—'} />
-            <InfoBlock label="Tutor Legal" value={row.tutor_nombre} />
-            <InfoBlock label="Teléfono" value={row.telefono} />
-            <InfoBlock label="Municipio" value={row.municipio} />
-            <InfoBlock label="Fecha de Nacimiento" value={row.fecha_nacimiento} />
-          </div>
-
-          {row.direccion && (
-            <div className="rounded border-l-4 border-primary-container bg-surface-container-low p-space-sm">
-              <span className="font-label-sm text-label-sm font-bold uppercase text-primary-container">Dirección</span>
-              <p className="mt-0.5 font-body-sm text-body-sm text-on-surface">{row.direccion}</p>
-            </div>
-          )}
-
-          {row.notas && (
-            <div className="rounded border-l-4 border-warm-sand bg-surface-container-low p-space-sm">
-              <span className="font-label-sm text-label-sm font-bold uppercase text-tertiary">Notas</span>
-              <p className="mt-0.5 font-body-sm text-body-sm text-on-surface">{row.notas}</p>
-            </div>
-          )}
-
-          <div className="rounded border border-border-subtle p-space-sm">
-            <span className="font-label-sm text-label-sm font-bold uppercase text-on-surface-variant">
-              Casos Asociados
-            </span>
-            {loading ? (
-              <p className="mt-1 flex items-center gap-2 font-body-sm text-body-sm text-on-surface-variant">
-                <span className="material-symbols-outlined animate-spin text-[16px]">progress_activity</span>{' '}
-                Cargando...
-              </p>
-            ) : casos.length === 0 ? (
-              <p className="mt-1 font-body-sm text-body-sm text-on-surface-variant">Sin casos registrados.</p>
-            ) : (
-              <p className="mt-1 font-body-sm text-body-sm text-on-surface">
-                {casos.length} caso{casos.length === 1 ? '' : 's'} registrado{casos.length === 1 ? '' : 's'}.
-              </p>
-            )}
-          </div>
-        </div>
-
-        <div className="flex justify-end gap-space-sm bg-surface-container-low p-space-md">
-          <button
-            type="button"
-            onClick={onClose}
-            className="h-9 rounded bg-surface-container px-space-md font-label-md text-label-md text-on-surface transition-colors hover:bg-surface-container-high"
-          >
-            Cerrar
-          </button>
-          <button
-            type="button"
-            onClick={onEdit}
-            className="h-9 rounded bg-primary-container px-space-md font-label-md text-label-md text-on-primary transition-colors hover:bg-deep-wine-dark"
-          >
-            Editar
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function InfoBlock({ label, value, sub }) {
-  return (
-    <div className="flex flex-col rounded bg-surface-container p-2.5">
-      <span className="font-label-sm text-[11px] font-semibold uppercase text-on-surface-variant">{label}</span>
-      <span className="font-label-md text-label-md font-semibold text-on-surface">{value || '—'}</span>
-      {sub && <span className="font-data-mono-sm text-data-mono-sm text-on-surface-variant">CCT: {sub}</span>}
-    </div>
-  );
 }

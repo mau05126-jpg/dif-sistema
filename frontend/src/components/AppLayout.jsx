@@ -1,19 +1,22 @@
 import { useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
+import { isAdmin, roleBadgeClass, roleLabel } from '../utils/roles.js';
+import logoDif from '../assets/logo-dif.jpg';
 
 // Mirrors "02 - Dashboard Principal" / "03 - Gestión de Beneficiarios" sidebar
-// exactly. Only Dashboard and Beneficiarios have real screens behind them;
-// the rest of the institutional nav is shown for visual fidelity but is
-// inert (clicking surfaces a short "coming soon" notice instead of a 404).
+// exactly. Every item routes to a real screen; an item without `path` would
+// render as an inert button that shows a short "coming soon" notice.
+// `adminOnly` items are hidden entirely for Operador/Consultor — AdminRoute
+// (App.jsx) blocks direct navigation to them regardless of the sidebar.
 const NAV_ITEMS = [
   { path: '/', label: 'Dashboard Principal', icon: 'dashboard', end: true },
   { path: '/beneficiarios', label: 'Beneficiarios', icon: 'groups' },
-  { path: null, label: 'Escuelas y CCT', icon: 'school' },
-  { path: null, label: 'Búsqueda Avanzada', icon: 'manage_search' },
-  { path: null, label: 'Reportes Oficiales', icon: 'analytics' },
-  { path: null, label: 'Auditoría y Seguridad', icon: 'verified_user' },
-  { path: null, label: 'Usuarios y Roles', icon: 'admin_panel_settings' },
+  { path: '/escuelas', label: 'Escuelas y CCT', icon: 'school' },
+  { path: '/busqueda-avanzada', label: 'Búsqueda Avanzada', icon: 'manage_search' },
+  { path: '/reportes', label: 'Reportes Oficiales', icon: 'analytics' },
+  { path: '/auditoria', label: 'Auditoría y Seguridad', icon: 'verified_user', adminOnly: true },
+  { path: '/usuarios', label: 'Usuarios y Roles', icon: 'admin_panel_settings', adminOnly: true },
 ];
 
 function initialsOf(name = '') {
@@ -35,11 +38,13 @@ export default function AppLayout({ children }) {
     setTimeout(() => setNotice(''), 2200);
   }
 
+  const visibleNavItems = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin(user?.rol));
+
   const navItemClass = ({ isActive }) =>
-    `flex items-center gap-space-sm px-space-md py-space-sm rounded transition-colors group ${
+    `group flex items-center gap-space-sm rounded border-l-4 px-space-md py-space-sm no-underline transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warm-sand ${
       isActive
-        ? 'bg-deep-wine-dark text-pure-white border-l-4 border-warm-sand font-semibold'
-        : 'text-pure-white/90 hover:bg-deep-wine-dark hover:text-pure-white'
+        ? 'border-warm-sand bg-deep-wine-dark font-semibold text-pure-white shadow-sm'
+        : 'border-transparent text-pure-white/90 hover:bg-deep-wine-dark/70 hover:text-pure-white'
     }`;
 
   return (
@@ -54,7 +59,7 @@ export default function AppLayout({ children }) {
       <aside className="fixed left-0 top-0 z-50 flex h-full w-[250px] flex-col justify-between bg-primary-container shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
         <div className="flex flex-col">
           <div className="flex h-16 items-center gap-space-sm bg-deep-wine-dark px-space-md">
-            <span className="material-symbols-outlined text-2xl text-warm-sand">local_dining</span>
+            <img src={logoDif} alt="Logo DIF" className="h-9 w-9 rounded-full object-cover shadow-sm" />
             <div className="flex flex-col">
               <span className="font-headline-sm text-headline-sm leading-tight text-pure-white">DIF Escolar</span>
               <span className="font-label-sm text-label-sm uppercase tracking-wider text-warm-sand">
@@ -68,7 +73,7 @@ export default function AppLayout({ children }) {
             </span>
           </div>
           <nav className="flex flex-col gap-1 px-space-sm">
-            {NAV_ITEMS.map((item) =>
+            {visibleNavItems.map((item) =>
               item.path ? (
                 <NavLink key={item.label} to={item.path} end={item.end} className={navItemClass}>
                   <span className="material-symbols-outlined text-[20px] text-warm-sand group-hover:text-tertiary-fixed">
@@ -108,9 +113,7 @@ export default function AppLayout({ children }) {
         <header className="fixed left-[250px] right-0 top-0 z-40 flex h-16 items-center justify-between bg-pure-white px-space-lg shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
           <div className="flex items-center gap-space-md">
             <div className="flex items-center gap-space-sm">
-              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary-container text-pure-white">
-                <span className="material-symbols-outlined text-[18px]">account_balance</span>
-              </div>
+              <img src={logoDif} alt="Logo DIF" className="h-8 w-8 rounded-full object-cover shadow-sm" />
               <span className="font-headline-sm text-headline-sm leading-tight text-on-surface">
                 Sistema DIF Municipal
               </span>
@@ -130,15 +133,17 @@ export default function AppLayout({ children }) {
               </div>
               <div className="flex flex-col text-left">
                 <span className="font-label-md text-label-md text-on-surface">{user?.nombre}</span>
-                <span className="font-label-sm text-label-sm capitalize text-on-surface-variant">
-                  {user?.rol?.replace('_', ' ')}
+                <span
+                  className={`mt-0.5 inline-flex w-fit items-center rounded-full px-space-xs py-0.5 font-label-sm text-[10px] font-semibold uppercase tracking-wider ${roleBadgeClass(user?.rol)}`}
+                >
+                  {roleLabel(user?.rol)}
                 </span>
               </div>
             </div>
             <button
               type="button"
               onClick={handleLogout}
-              className="flex items-center gap-space-xs rounded bg-secondary px-space-sm py-1.5 font-label-md text-label-md text-pure-white transition-colors hover:bg-on-secondary-container"
+              className="flex items-center gap-space-xs rounded bg-secondary px-space-sm py-1.5 font-label-md text-label-md text-pure-white shadow-sm transition-colors duration-200 hover:bg-on-secondary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary focus-visible:ring-offset-2"
             >
               <span className="material-symbols-outlined text-[16px]">logout</span>
               <span>Cerrar Sesión</span>
@@ -146,7 +151,7 @@ export default function AppLayout({ children }) {
           </div>
         </header>
 
-        <main className="min-h-screen w-full bg-surface-neutral px-space-lg py-space-lg pt-16">{children}</main>
+        <main className="min-h-screen w-full bg-surface-neutral px-space-lg pb-space-xl pt-[5.5rem]">{children}</main>
       </div>
     </div>
   );

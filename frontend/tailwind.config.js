@@ -3,6 +3,13 @@
 // Stitch design system behind the "01 - Acceso al Sistema (Login)",
 // "02 - Dashboard Principal" and "03 - Gestión de Beneficiarios" mockups, so
 // the JSX can reuse the mockups' own utility class names almost unchanged.
+import defaultTheme from 'tailwindcss/defaultTheme';
+
+// Tipografía institucional: Nunito (Google Fonts, cargada en index.html) para todo
+// el texto; JetBrains Mono se conserva solo en los tokens data-mono-* (CURP, CCT,
+// folios), donde el ancho fijo mantiene alineados los caracteres.
+const NUNITO = ['Nunito', ...defaultTheme.fontFamily.sans];
+
 export default {
   content: ['./index.html', './src/**/*.{js,jsx}'],
   corePlugins: {
@@ -94,20 +101,21 @@ export default {
         gutter: '1.5rem',
       },
       fontFamily: {
-        'label-md': ['Public Sans'],
-        'body-sm': ['Public Sans'],
+        sans: NUNITO,
+        'label-md': NUNITO,
+        'body-sm': NUNITO,
         'data-mono-sm': ['JetBrains Mono'],
-        'headline-md': ['"Source Serif 4"'],
-        'body-lg': ['Public Sans'],
+        'headline-md': NUNITO,
+        'body-lg': NUNITO,
         'data-mono-lg': ['JetBrains Mono'],
-        'headline-xl-mobile': ['"Source Serif 4"'],
+        'headline-xl-mobile': NUNITO,
         'data-mono-md': ['JetBrains Mono'],
-        'headline-xl': ['"Source Serif 4"'],
-        'headline-sm': ['"Source Serif 4"'],
-        'label-sm': ['Public Sans'],
-        'headline-lg': ['"Source Serif 4"'],
-        'headline-lg-mobile': ['"Source Serif 4"'],
-        'body-md': ['Public Sans'],
+        'headline-xl': NUNITO,
+        'headline-sm': NUNITO,
+        'label-sm': NUNITO,
+        'headline-lg': NUNITO,
+        'headline-lg-mobile': NUNITO,
+        'body-md': NUNITO,
       },
       fontSize: {
         'label-md': ['13px', { lineHeight: '16px', letterSpacing: '0.02em', fontWeight: '600' }],
@@ -127,6 +135,21 @@ export default {
       },
       boxShadow: {
         xs: '0 1px 2px rgba(0,0,0,0.05)',
+      },
+      keyframes: {
+        'fade-up': {
+          '0%': { opacity: '0', transform: 'translateY(8px)' },
+          '100%': { opacity: '1', transform: 'translateY(0)' },
+        },
+        shake: {
+          '0%, 100%': { transform: 'translateX(0)' },
+          '25%': { transform: 'translateX(-4px)' },
+          '75%': { transform: 'translateX(4px)' },
+        },
+      },
+      animation: {
+        'fade-up': 'fade-up 350ms ease-out both',
+        shake: 'shake 250ms ease-in-out',
       },
     },
   },

@@ -96,16 +96,24 @@ export default function Dashboard() {
         )}
 
         {!stats && !error && (
-          <div className="flex items-center gap-2 rounded bg-pure-white p-space-lg text-on-surface-variant shadow-sm">
-            <span className="material-symbols-outlined animate-spin">progress_activity</span>
-            <span>Cargando panel institucional...</span>
+          <div role="status" aria-label="Cargando panel institucional" className="flex flex-col gap-space-lg">
+            <div className="h-[120px] rounded bg-pure-white shadow-sm motion-safe:animate-pulse" />
+            <div className="grid grid-cols-1 gap-space-md sm:grid-cols-2 xl:grid-cols-4">
+              {[0, 1, 2, 3].map((i) => (
+                <div key={i} className="flex h-[150px] flex-col gap-space-sm rounded bg-pure-white p-space-lg shadow-sm">
+                  <div className="h-3 w-2/3 rounded bg-surface-container motion-safe:animate-pulse" />
+                  <div className="h-10 w-1/3 rounded bg-surface-container motion-safe:animate-pulse" />
+                </div>
+              ))}
+            </div>
+            <div className="h-[300px] rounded bg-pure-white shadow-sm motion-safe:animate-pulse" />
           </div>
         )}
 
         {stats && (
           <>
             {/* Header institucional */}
-            <div className="flex flex-col justify-between gap-space-md rounded bg-pure-white p-space-lg shadow-sm md:flex-row md:items-center">
+            <div className="flex flex-col justify-between gap-space-md rounded bg-pure-white p-space-lg shadow-sm motion-safe:animate-fade-up md:flex-row md:items-center">
               <div className="flex flex-col gap-1">
                 <div className="flex items-center gap-space-sm">
                   <span className="rounded bg-primary-container/10 px-2 py-0.5 font-label-sm text-label-sm font-semibold uppercase tracking-wider text-primary-container">
@@ -129,7 +137,7 @@ export default function Dashboard() {
                     <span className="font-label-sm text-label-sm uppercase text-on-surface-variant">
                       Fecha de Operación
                     </span>
-                    <span className="font-data-mono-md text-data-mono-md font-medium capitalize text-on-surface">
+                    <span className="font-data-mono-md text-data-mono-md font-medium text-on-surface">
                       {todayLabel()}
                     </span>
                   </div>
@@ -138,7 +146,7 @@ export default function Dashboard() {
                 <button
                   type="button"
                   onClick={handleCorteOficial}
-                  className="flex h-10 items-center gap-1.5 rounded bg-warm-sand px-space-md font-label-md text-label-md text-pure-white shadow-sm transition-colors hover:bg-gold-hover"
+                  className="flex h-10 items-center gap-1.5 rounded bg-warm-sand px-space-md font-label-md text-label-md font-semibold text-deep-wine-dark shadow-sm transition-colors duration-200 hover:bg-gold-hover hover:text-pure-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-container focus-visible:ring-offset-2"
                 >
                   <span className="material-symbols-outlined text-[18px]">file_download</span>
                   <span>Corte Oficial</span>
@@ -211,9 +219,12 @@ export default function Dashboard() {
                 </div>
 
                 {stats.porGrado.length === 0 ? (
-                  <p className="py-10 text-center font-body-sm text-body-sm text-on-surface-variant">
-                    Aún no hay beneficiarios con grado escolar registrado.
-                  </p>
+                  <div className="flex flex-1 flex-col items-center justify-center gap-2 py-10 text-center">
+                    <span className="material-symbols-outlined text-[40px] text-outline-variant">bar_chart</span>
+                    <p className="font-body-sm text-body-sm text-on-surface-variant">
+                      Aún no hay beneficiarios con grado escolar registrado.
+                    </p>
+                  </div>
                 ) : (
                   <div className="flex h-64 w-full items-end justify-between gap-2 pb-2 pt-6 sm:gap-4">
                     {stats.porGrado.map((g) => (
@@ -260,9 +271,12 @@ export default function Dashboard() {
                 </div>
 
                 {donutSegments.length === 0 ? (
-                  <p className="py-10 text-center font-body-sm text-body-sm text-on-surface-variant">
-                    Aún no hay beneficiarios con municipio registrado.
-                  </p>
+                  <div className="flex flex-1 flex-col items-center justify-center gap-2 py-10 text-center">
+                    <span className="material-symbols-outlined text-[40px] text-outline-variant">map</span>
+                    <p className="font-body-sm text-body-sm text-on-surface-variant">
+                      Aún no hay beneficiarios con municipio registrado.
+                    </p>
+                  </div>
                 ) : (
                   <div className="flex flex-col items-center justify-center gap-space-lg py-space-sm sm:flex-row">
                     <div className="relative flex h-44 w-44 shrink-0 items-center justify-center">
@@ -336,7 +350,7 @@ export default function Dashboard() {
                 </div>
                 <Link
                   to="/casos"
-                  className="flex items-center gap-1.5 rounded bg-primary-container px-space-md py-1.5 font-label-md text-label-md text-pure-white transition-colors hover:bg-deep-wine-dark"
+                  className="flex items-center gap-1.5 self-start rounded bg-primary-container px-space-md py-2 font-label-md text-label-md text-pure-white no-underline shadow-sm transition-colors duration-200 hover:bg-deep-wine-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warm-sand focus-visible:ring-offset-2 sm:self-auto"
                 >
                   <span className="material-symbols-outlined text-[18px]">visibility</span>
                   <span>Ver Historial Completo</span>
@@ -363,8 +377,11 @@ export default function Dashboard() {
                   <tbody>
                     {stats.recientes.length === 0 && (
                       <tr>
-                        <td colSpan={4} className="px-space-md py-8 text-center font-body-sm text-body-sm text-on-surface-variant">
-                          Sin actividad registrada todavía.
+                        <td colSpan={4} className="px-space-md py-10">
+                          <div className="flex flex-col items-center gap-2 text-center">
+                            <span className="material-symbols-outlined text-[40px] text-outline-variant">event_busy</span>
+                            <p className="font-body-sm text-body-sm text-on-surface-variant">Sin actividad registrada todavía.</p>
+                          </div>
                         </td>
                       </tr>
                     )}
@@ -380,7 +397,7 @@ export default function Dashboard() {
                           <td className="px-space-md py-3.5">
                             <Link
                               to={`/casos/${c.id}`}
-                              className="font-label-md text-label-md font-semibold text-on-surface hover:text-primary-container"
+                              className="font-label-md text-label-md font-semibold text-on-surface no-underline transition-colors hover:text-primary-container hover:underline"
                             >
                               {c.beneficiario_nombre} {c.beneficiario_apellido}
                             </Link>
@@ -425,7 +442,7 @@ export default function Dashboard() {
 
 function MetricCard({ label, value, icon, iconBg, valueColor, foot, footIcon, footColor }) {
   return (
-    <div className="group relative flex flex-col justify-between overflow-hidden rounded bg-pure-white p-space-lg shadow-sm transition-shadow hover:shadow-md">
+    <div className="group relative flex flex-col justify-between overflow-hidden rounded bg-pure-white p-space-lg shadow-sm transition-[box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:shadow-md motion-reduce:hover:translate-y-0">
       <div className="absolute left-0 right-0 top-0 h-[3px] bg-warm-sand" />
       <div className="flex items-start justify-between">
         <div className="flex flex-col">
@@ -434,7 +451,7 @@ function MetricCard({ label, value, icon, iconBg, valueColor, foot, footIcon, fo
           </span>
           <span className={`mt-1 font-headline-xl text-headline-xl ${valueColor}`}>{value}</span>
         </div>
-        <div className={`flex h-12 w-12 items-center justify-center rounded-full text-pure-white shadow-sm ${iconBg}`}>
+        <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-pure-white shadow-sm transition-transform duration-200 group-hover:scale-105 ${iconBg}`}>
           <span className="material-symbols-outlined text-[24px]">{icon}</span>
         </div>
       </div>

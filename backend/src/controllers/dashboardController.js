@@ -18,7 +18,7 @@ export async function stats(req, res) {
   // it needs to be considered a complete file for the program.
   const [[{ n: expedientesPendientes }]] = await pool.query(
     `SELECT COUNT(*) AS n FROM beneficiarios
-     WHERE activo = 1 AND (curp IS NULL OR curp = '' OR escuela_cct IS NULL OR escuela_cct = '')`
+     WHERE activo = 1 AND (curp_hash IS NULL OR escuela_cct IS NULL OR escuela_cct = '')`
   );
 
   const [porGrado] = await pool.query(

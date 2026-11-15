@@ -1,0 +1,605 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import AppLayout from '../components/AppLayout.jsx';
+import client from '../api/client.js';
+import { formatoTamano } from '../components/VisorDocumento.jsx';
+
+// Generación de Reportes Oficiales. Todo sale de la API (/api/reportes): el
+// catálogo con sus indicadores vivos, la vista previa, la emisión del archivo PDF
+// o XLSX (lo arma el backend con los datos del padrón en MySQL) y el histórico
+// guardado en `reportes_emitidos` con el SHA-256 real de cada archivo.
+
+const PAGE_SIZE = 8;
+
+const FORMATOS = {
+  pdf: { etiqueta: 'PDF', icono: 'picture_as_pdf', badge: 'bg-primary/10 text-primary', boton: 'bg-primary-container hover:bg-deep-wine-dark' },
+  xlsx: { etiqueta: 'Excel', icono: 'table_chart', badge: 'bg-warm-sand/25 text-tertiary-container', boton: 'bg-warm-sand hover:bg-gold-hover' },
+};
+
+const ROLES = { admin: 'Administrador', operador: 'Operador', consultor: 'Consultor' };
+
+function fechaHora(valor) {
+  return new Date(valor).toLocaleString('es-MX', {
+    day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  });
+}
+
+function textoCelda(valor, tipo) {
+  if (valor === '' || valor === null || valor === undefined) return '';
+  if (tipo === 'numero') return Number(valor).toLocaleString('es-MX');
+  if (tipo === 'porcentaje') return `${(Number(valor) * 100).toFixed(1)}%`;
+  return String(valor);
+}
+
+function selloCorto(sha) {
+  return sha ? `${sha.slice(0, 6)}...${sha.slice(-4)}` : '—';
+}
+
+// Con responseType 'blob' el cuerpo de un error también llega como Blob.
+async function mensajeDeError(err, porDefecto) {
+  const data = err.response?.data;
+  if (data instanceof Blob) {
+    try {
+      return JSON.parse(await data.text()).error || porDefecto;
+    } catch {
+      return porDefecto;
+    }
+  }
+  return data?.error || porDefecto;
+}
+
+function guardarBlob(blob, nombre) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = nombre;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+function Metrica({ etiqueta, valor, detalle, icono, color = 'text-primary', detalleColor = 'text-on-surface-variant' }) {
+  return (
+    <div className="flex items-center justify-between rounded-xl bg-pure-white p-space-md shadow-sm">
+      <div className="flex flex-col">
+        <span className="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant">{etiqueta}</span>
+        <span className={`mt-1 font-headline-md text-headline-md font-bold ${color}`}>{valor}</span>
+        <span className={`mt-0.5 font-data-mono-sm text-data-mono-sm ${detalleColor}`}>{detalle}</span>
+      </div>
+      <div className={`flex h-12 w-12 items-center justify-center rounded-full bg-surface-container-low ${color}`}>
+        <span className="material-symbols-outlined text-[24px]">{icono}</span>
+      </div>
+    </div>
+  );
+}
+
+function VistaPrevia({ tipo, onClose }) {
+  const [datos, setDatos] = useState(null);
+  const [error, setError] = useState('');
+  const cerrarRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    let activo = true;
+    client
+      .get(`/reportes/${tipo}/datos`)
+      .then((res) => activo && setDatos(res.data))
+      .catch((err) => activo && setError(err.response?.data?.error || 'No se pudo cargar la vista previa.'));
+    return () => {
+      activo = false;
+    };
+  }, [tipo]);
+
+  useEffect(() => {
+    const anterior = document.activeElement;
+    cerrarRef.current?.focus();
+    const onKeyDown = (e) => e.key === 'Escape' && onCloseRef.current();
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      anterior?.focus?.();
+    };
+  }, []);
+
+  const alineacion = (c) => (c.tipo === 'texto' ? 'text-left' : 'text-right');
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-inverse-surface/70 p-space-md backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="vista-previa-titulo"
+        className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl bg-pure-white shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-space-md bg-surface-container-low p-space-md">
+          <div>
+            <span className="font-data-mono-sm text-data-mono-sm text-on-surface-variant">
+              {datos ? `${datos.ref} · Ciclo ${datos.ciclo} · Corte en tiempo real` : 'Vista previa'}
+            </span>
+            <h3 id="vista-previa-titulo" className="font-headline-sm text-headline-sm text-primary">
+              {datos?.titulo || 'Cargando…'}
+            </h3>
+          </div>
+          <button
+            ref={cerrarRef}
+            type="button"
+            aria-label="Cerrar vista previa"
+            onClick={onClose}
+            className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-surface-container text-on-surface-variant hover:bg-surface-container-high"
+          >
+            <span className="material-symbols-outlined text-[18px]">close</span>
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-auto">
+          {error && <p className="p-space-lg font-body-md text-body-md text-status-danger">{error}</p>}
+          {!error && !datos && (
+            <p className="p-space-lg font-body-md text-body-md text-on-surface-variant">Consultando el padrón…</p>
+          )}
+          {datos && (
+            <table className="w-full border-collapse text-left">
+              <thead className="sticky top-0">
+                <tr className="bg-primary font-label-sm text-label-sm uppercase tracking-wider text-pure-white">
+                  {datos.columnas.map((c) => (
+                    <th key={c.titulo} className={`px-space-md py-space-sm font-semibold ${alineacion(c)}`}>
+                      {c.titulo}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-subtle font-body-sm text-body-sm text-on-surface">
+                {datos.filas.map((fila, i) => (
+                  <tr key={i} className="hover:bg-surface-container-low">
+                    {datos.columnas.map((c, j) => (
+                      <td key={c.titulo} className={`px-space-md py-1.5 ${alineacion(c)} ${c.tipo !== 'texto' ? 'font-data-mono-sm text-data-mono-sm' : ''}`}>
+                        {textoCelda(fila[j], c.tipo)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot className="sticky bottom-0">
+                <tr className="bg-surface-container-high font-body-sm text-body-sm font-bold text-on-surface">
+                  {datos.columnas.map((c, j) => (
+                    <td key={c.titulo} className={`px-space-md py-space-sm ${alineacion(c)}`}>
+                      {textoCelda(datos.totales[j], c.tipo)}
+                    </td>
+                  ))}
+                </tr>
+              </tfoot>
+            </table>
+          )}
+        </div>
+
+        {datos?.notas?.length > 0 && (
+          <ul className="flex flex-col gap-0.5 bg-surface-container-low px-space-md py-space-sm font-body-sm text-body-sm text-on-surface-variant">
+            {datos.notas.map((nota) => (
+              <li key={nota}>• {nota}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default function ReportesOficiales() {
+  const [catalogo, setCatalogo] = useState(null);
+  const [errorCatalogo, setErrorCatalogo] = useState('');
+  const [historial, setHistorial] = useState({ total: 0, filas: [] });
+  const [pagina, setPagina] = useState(1);
+  const [filtroTipo, setFiltroTipo] = useState('');
+  const [cargandoHistorial, setCargandoHistorial] = useState(false);
+  const [generando, setGenerando] = useState(null); // `${tipo}:${formato}`
+  const [ultimo, setUltimo] = useState(null);
+  const [vistaPrevia, setVistaPrevia] = useState(null);
+  const [toast, setToast] = useState({ visible: false, titulo: '', desc: '', error: false });
+  const timerToast = useRef(null);
+
+  const mostrarToast = useCallback((titulo, desc, error = false) => {
+    window.clearTimeout(timerToast.current);
+    setToast({ visible: true, titulo, desc, error });
+    timerToast.current = window.setTimeout(() => setToast((t) => ({ ...t, visible: false })), error ? 7000 : 4500);
+  }, []);
+  useEffect(() => () => window.clearTimeout(timerToast.current), []);
+
+  const cargarCatalogo = useCallback(() => {
+    client
+      .get('/reportes')
+      .then((res) => {
+        setCatalogo(res.data);
+        setErrorCatalogo('');
+      })
+      .catch((err) => setErrorCatalogo(err.response?.data?.error || 'No se pudo cargar el catálogo de reportes.'));
+  }, []);
+
+  const cargarHistorial = useCallback(() => {
+    setCargandoHistorial(true);
+    client
+      .get('/reportes/emitidos', { params: { page: pagina, pageSize: PAGE_SIZE, tipo: filtroTipo || undefined } })
+      .then((res) => setHistorial(res.data))
+      .catch((err) => mostrarToast('No se pudo cargar el histórico', err.response?.data?.error || 'Intente de nuevo.', true))
+      .finally(() => setCargandoHistorial(false));
+  }, [pagina, filtroTipo, mostrarToast]);
+
+  useEffect(cargarCatalogo, [cargarCatalogo]);
+  useEffect(cargarHistorial, [cargarHistorial]);
+
+  async function descargar(emitido) {
+    try {
+      const res = await client.get(`/reportes/emitidos/${emitido.id}/archivo`, { responseType: 'blob' });
+      guardarBlob(res.data, `${emitido.folio}.${emitido.formato}`);
+      return true;
+    } catch (err) {
+      mostrarToast(`No se pudo descargar ${emitido.folio}`, await mensajeDeError(err, 'Intente de nuevo.'), true);
+      return false;
+    }
+  }
+
+  async function generar(reporte, formato) {
+    setGenerando(`${reporte.tipo}:${formato}`);
+    mostrarToast(`Generando ${FORMATOS[formato].etiqueta}: ${reporte.titulo}`, 'Consultando el padrón y calculando el sello SHA-256…');
+    try {
+      const { data: emitido } = await client.post(`/reportes/${reporte.tipo}`, { formato });
+      setUltimo(emitido);
+      if (await descargar(emitido)) {
+        mostrarToast(`${emitido.folio} emitido`, `${FORMATOS[formato].etiqueta} de ${formatoTamano(emitido.tamano_bytes)} · descarga iniciada.`);
+      }
+      setPagina(1);
+      setFiltroTipo('');
+      cargarHistorial();
+      cargarCatalogo();
+    } catch (err) {
+      mostrarToast('No se pudo generar el reporte', err.response?.data?.error || 'Intente de nuevo.', true);
+    } finally {
+      setGenerando(null);
+    }
+  }
+
+  async function copiarSello(sha) {
+    try {
+      await navigator.clipboard.writeText(sha);
+      mostrarToast('Sello copiado', `SHA-256: ${selloCorto(sha)}`);
+    } catch {
+      mostrarToast('No se pudo copiar', 'El navegador no permitió acceder al portapapeles.', true);
+    }
+  }
+
+  const resumen = catalogo?.resumen;
+  const totalPaginas = Math.max(1, Math.ceil(historial.total / PAGE_SIZE));
+  const num = (v) => Number(v || 0).toLocaleString('es-MX');
+
+  return (
+    <AppLayout>
+      <div className="flex w-full flex-col">
+        {/* Encabezado institucional */}
+        <div className="relative mb-space-lg overflow-hidden rounded-xl bg-pure-white p-space-lg shadow-sm">
+          <div className="pointer-events-none absolute -bottom-10 -right-10 h-64 w-64 rounded-full bg-primary/5" />
+          <div className="relative z-10 flex flex-col gap-space-md lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-col gap-space-xs">
+              <div className="flex items-center gap-space-xs text-primary-container">
+                <span className="material-symbols-outlined text-[18px]">verified</span>
+                <span className="font-label-sm text-label-sm font-semibold uppercase tracking-widest text-primary">
+                  Gobernanza y Transparencia DIF
+                </span>
+              </div>
+              <h1 className="font-headline-lg text-headline-lg tracking-tight text-primary">
+                Generación de Reportes Oficiales
+              </h1>
+              <p className="max-w-3xl font-body-md text-body-md text-on-surface-variant">
+                Reportes del padrón del DIF Municipal de San Felipe del Progreso, calculados con los datos vigentes al
+                momento de emitirse. Cada archivo recibe un folio y un sello SHA-256 que se verifica en cada descarga.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-space-xs rounded-lg bg-surface-container-low px-space-md py-space-sm shadow-inner">
+              <span className="material-symbols-outlined text-[20px] text-warm-sand">calendar_month</span>
+              <div className="flex flex-col">
+                <span className="font-label-sm text-label-sm uppercase text-on-surface-variant">Ciclo escolar vigente</span>
+                <span className="font-label-md text-label-md font-bold text-primary">{catalogo?.ciclo || '—'}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Métricas reales */}
+        <div className="mb-space-lg grid grid-cols-1 gap-space-md sm:grid-cols-2 xl:grid-cols-4">
+          <Metrica
+            etiqueta="Reportes emitidos (mes)"
+            valor={resumen ? num(resumen.emitidosMes) : '—'}
+            detalle={resumen ? `${num(resumen.emitidosTotal)} en total` : ''}
+            icono="description"
+          />
+          <Metrica
+            etiqueta="Planteles con alumnos"
+            valor={resumen ? `${num(resumen.plantelesConAlumnos)} / ${num(resumen.planteles)}` : '—'}
+            detalle="Catálogo de escuelas del padrón"
+            icono="account_balance"
+            color="text-warm-sand"
+          />
+          <Metrica
+            etiqueta="Alumnos activos"
+            valor={resumen ? num(resumen.alumnosActivos) : '—'}
+            detalle="Base de todos los reportes"
+            icono="groups"
+            color="text-primary-container"
+          />
+          <Metrica
+            etiqueta="Integridad de archivos"
+            valor="SHA-256"
+            detalle="Verificado al descargar"
+            icono="verified_user"
+            color="text-status-success"
+          />
+        </div>
+
+        {/* Último reporte emitido en esta sesión */}
+        <div className="mb-space-lg rounded-xl bg-pure-white p-space-md shadow-sm">
+          <div className="flex items-center gap-space-sm">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-surface-container-low text-primary">
+              <span className="material-symbols-outlined text-[22px]">visibility</span>
+            </div>
+            {ultimo ? (
+              <div className="flex flex-1 flex-wrap items-center justify-between gap-space-sm">
+                <div className="flex flex-col">
+                  <span className="font-label-sm text-label-sm uppercase text-on-surface-variant">
+                    Último reporte emitido en esta sesión
+                  </span>
+                  <span className="font-label-md text-label-md font-bold text-primary">
+                    {ultimo.folio} · {ultimo.titulo}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-space-md font-data-mono-sm text-data-mono-sm text-on-surface-variant">
+                  <span>{fechaHora(ultimo.creado_en)}</span>
+                  <span className={`rounded px-2 py-0.5 font-label-sm text-label-sm font-semibold ${FORMATOS[ultimo.formato].badge}`}>
+                    {FORMATOS[ultimo.formato].etiqueta} ({formatoTamano(ultimo.tamano_bytes)})
+                  </span>
+                  <span title={`SHA-256: ${ultimo.sha256}`}>SHA-256 {selloCorto(ultimo.sha256)}</span>
+                </div>
+              </div>
+            ) : (
+              <span className="font-body-sm text-body-sm text-on-surface-variant">
+                Aún no se ha emitido ningún reporte en esta sesión. Elige un reporte del catálogo y su formato.
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Catálogo de reportes */}
+        {errorCatalogo && (
+          <div className="mb-space-lg rounded-xl bg-status-danger/10 p-space-md font-body-md text-body-md text-status-danger">
+            {errorCatalogo}
+          </div>
+        )}
+        <div className="mb-space-xl grid grid-cols-1 gap-space-lg md:grid-cols-2">
+          {!catalogo && !errorCatalogo &&
+            [0, 1, 2, 3].map((i) => <div key={i} className="h-72 animate-pulse rounded-xl bg-pure-white shadow-sm" />)}
+          {catalogo?.reportes.map((reporte) => (
+            <div
+              key={reporte.tipo}
+              className="group relative flex flex-col justify-between overflow-hidden rounded-xl bg-pure-white shadow-sm transition-all hover:shadow-md"
+            >
+              <div className="absolute left-0 top-0 h-1 w-full bg-warm-sand" />
+              <div className="flex flex-1 flex-col p-space-lg">
+                <div className="mb-space-md flex items-start justify-between gap-space-sm">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-surface-container-low text-primary transition-transform group-hover:scale-105">
+                    <span className="material-symbols-outlined text-[28px]">{reporte.icono}</span>
+                  </div>
+                  <span className="rounded bg-surface-container-high px-space-xs py-0.5 font-data-mono-sm text-data-mono-sm text-on-surface">
+                    REF: {reporte.ref}
+                  </span>
+                </div>
+                <h2 className="mb-space-xs font-headline-sm text-headline-sm text-primary">{reporte.titulo}</h2>
+                <p className="mb-space-md flex-1 font-body-md text-body-md leading-relaxed text-on-surface-variant">
+                  {reporte.descripcion}
+                </p>
+                <div className="flex items-center justify-between gap-space-sm rounded-lg bg-surface-container-low p-space-sm">
+                  <div className="flex flex-col">
+                    <span className="font-label-sm text-label-sm text-on-surface-variant">{reporte.indicador.etiqueta}</span>
+                    <span className="font-data-mono-md text-data-mono-md font-bold text-primary">{reporte.indicador.valor}</span>
+                    <span className="font-label-sm text-label-sm text-on-surface-variant">{reporte.indicador.detalle}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setVistaPrevia(reporte.tipo)}
+                    className="flex shrink-0 cursor-pointer items-center gap-1 rounded px-space-sm py-1.5 font-label-md text-label-md text-primary transition-colors hover:bg-surface-container"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">preview</span>
+                    <span>Vista previa</span>
+                  </button>
+                </div>
+              </div>
+              <div className="flex items-center gap-space-sm bg-surface-container-low p-space-md">
+                {Object.entries(FORMATOS).map(([formato, f]) => {
+                  const ocupado = generando === `${reporte.tipo}:${formato}`;
+                  return (
+                    <button
+                      key={formato}
+                      type="button"
+                      disabled={Boolean(generando)}
+                      onClick={() => generar(reporte, formato)}
+                      className={`flex flex-1 cursor-pointer items-center justify-center gap-space-xs rounded px-space-sm py-2 font-label-md text-label-md text-pure-white shadow-sm transition-colors disabled:cursor-wait disabled:opacity-60 ${f.boton}`}
+                    >
+                      <span className={`material-symbols-outlined text-[18px] ${ocupado ? 'animate-spin' : ''}`}>
+                        {ocupado ? 'progress_activity' : f.icono}
+                      </span>
+                      <span>{ocupado ? 'Generando…' : `Generar ${f.etiqueta}`}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Histórico de reportes emitidos */}
+        <div className="mb-space-lg overflow-hidden rounded-xl bg-pure-white shadow-sm">
+          <div className="flex flex-col gap-space-md bg-surface-container-low p-space-lg sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-space-sm">
+              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary-container text-pure-white">
+                <span className="material-symbols-outlined text-[22px]">history</span>
+              </div>
+              <div>
+                <h3 className="font-headline-sm text-headline-sm text-primary">Histórico de Reportes Emitidos</h3>
+                <p className="font-body-sm text-body-sm text-on-surface-variant">
+                  Archivos guardados en el servidor con folio, autor y sello SHA-256.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-space-sm">
+              <select
+                aria-label="Filtrar por tipo de reporte"
+                value={filtroTipo}
+                onChange={(e) => {
+                  setFiltroTipo(e.target.value);
+                  setPagina(1);
+                }}
+                className="cursor-pointer rounded bg-pure-white px-space-sm py-1.5 font-label-md text-label-md text-on-surface shadow-sm outline-none"
+              >
+                <option value="">Todos los reportes</option>
+                {catalogo?.reportes.map((r) => (
+                  <option key={r.tipo} value={r.tipo}>
+                    {r.ref} · {r.titulo}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={cargarHistorial}
+                className="flex cursor-pointer items-center gap-space-xs rounded px-space-sm py-1.5 font-label-md text-label-md text-primary transition-colors hover:bg-surface-container hover:text-deep-wine-dark"
+              >
+                <span className={`material-symbols-outlined text-[18px] ${cargandoHistorial ? 'animate-spin' : ''}`}>sync</span>
+                <span>Actualizar</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left">
+              <thead>
+                <tr className="bg-surface-container-high font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant">
+                  <th className="py-space-md px-space-lg font-semibold">Folio / Documento</th>
+                  <th className="py-space-md px-space-md font-semibold">Tipo</th>
+                  <th className="py-space-md px-space-md font-semibold">Fecha y Hora</th>
+                  <th className="py-space-md px-space-md font-semibold">Generado Por</th>
+                  <th className="py-space-md px-space-md font-semibold">Sello SHA-256</th>
+                  <th className="py-space-md px-space-lg text-right font-semibold">Descarga</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-subtle font-body-sm text-body-sm text-on-surface">
+                {historial.filas.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="px-space-lg py-space-lg text-center text-on-surface-variant">
+                      {cargandoHistorial ? 'Cargando…' : 'Todavía no se ha emitido ningún reporte.'}
+                    </td>
+                  </tr>
+                )}
+                {historial.filas.map((row) => {
+                  const f = FORMATOS[row.formato];
+                  return (
+                    <tr key={row.id} className="transition-colors hover:bg-surface-container-low">
+                      <td className="py-space-md px-space-lg">
+                        <div className="flex flex-col">
+                          <span className="font-label-md text-label-md font-bold text-primary">{row.folio}</span>
+                          <span className="text-on-surface-variant">
+                            {row.titulo} · ciclo {row.ciclo_escolar} · {num(row.filas)} filas
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-space-md px-space-md">
+                        <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded px-2 py-0.5 font-label-sm text-label-sm font-semibold ${f.badge}`}>
+                          <span className="material-symbols-outlined text-[14px]">{f.icono}</span>
+                          {f.etiqueta} ({formatoTamano(row.tamano_bytes)})
+                        </span>
+                      </td>
+                      <td className="whitespace-nowrap py-space-md px-space-md font-data-mono-sm text-data-mono-sm text-on-surface-variant">
+                        {fechaHora(row.creado_en)}
+                      </td>
+                      <td className="py-space-md px-space-md">
+                        <span className="font-medium text-on-surface">{row.autor || 'Usuario eliminado'}</span>
+                        <span className="block font-label-sm text-label-sm text-on-surface-variant">
+                          {ROLES[row.autor_rol] || row.autor_rol || ''}
+                        </span>
+                      </td>
+                      <td className="py-space-md px-space-md font-data-mono-sm text-data-mono-sm text-on-surface-variant">
+                        <button
+                          type="button"
+                          onClick={() => copiarSello(row.sha256)}
+                          title={`SHA-256: ${row.sha256}\nClic para copiar`}
+                          className="cursor-pointer hover:text-primary"
+                        >
+                          {selloCorto(row.sha256)}
+                        </button>
+                      </td>
+                      <td className="py-space-md px-space-lg text-right">
+                        <button
+                          type="button"
+                          onClick={() => descargar(row)}
+                          className={`inline-flex cursor-pointer items-center gap-1 rounded px-space-sm py-1.5 font-label-md text-label-md text-pure-white shadow-sm transition-colors ${f.boton}`}
+                        >
+                          <span className="material-symbols-outlined text-[16px]">download</span>
+                          <span>Bajar</span>
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="flex flex-col items-center justify-between gap-space-sm bg-surface-container-low px-space-lg py-space-sm sm:flex-row">
+            <span className="font-label-sm text-label-sm text-on-surface-variant">
+              Mostrando {historial.filas.length} de {num(historial.total)} reportes emitidos
+            </span>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                aria-label="Página anterior"
+                disabled={pagina === 1}
+                onClick={() => setPagina((p) => Math.max(1, p - 1))}
+                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded bg-pure-white font-semibold text-on-surface shadow-sm transition-colors hover:bg-surface-container disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <span className="material-symbols-outlined text-[18px]">chevron_left</span>
+              </button>
+              <span className="px-space-sm font-label-sm text-label-sm font-bold text-on-surface">
+                {pagina} / {totalPaginas}
+              </span>
+              <button
+                type="button"
+                aria-label="Página siguiente"
+                disabled={pagina >= totalPaginas}
+                onClick={() => setPagina((p) => Math.min(totalPaginas, p + 1))}
+                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded bg-pure-white font-semibold text-on-surface shadow-sm transition-colors hover:bg-surface-container disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <span className="material-symbols-outlined text-[18px]">chevron_right</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {vistaPrevia && <VistaPrevia tipo={vistaPrevia} onClose={() => setVistaPrevia(null)} />}
+
+      {/* Aviso flotante */}
+      <div
+        role="status"
+        aria-live="polite"
+        className={`fixed bottom-6 right-6 z-50 flex max-w-md items-center gap-space-sm rounded-lg px-space-md py-space-sm text-pure-white shadow-xl transition-all duration-300 ${
+          toast.error ? 'bg-status-danger' : 'bg-deep-wine-dark'
+        } ${toast.visible ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-24 opacity-0'}`}
+      >
+        <span className="material-symbols-outlined text-[24px] text-warm-sand">{toast.error ? 'error' : 'task_alt'}</span>
+        <div className="flex flex-col">
+          <span className="font-label-md text-label-md font-semibold text-pure-white">{toast.titulo}</span>
+          <span className="font-data-mono-sm text-data-mono-sm text-warm-sand">{toast.desc}</span>
+        </div>
+      </div>
+    </AppLayout>
+  );
+}

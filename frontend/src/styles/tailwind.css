@@ -2,13 +2,57 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Preflight está desactivado (tailwind.config.js) para no alterar los estilos
+   de global.css que usan las pantallas legadas. Las pantallas de Stitch, en
+   cambio, se diseñaron asumiendo el reset de Tailwind, así que sin él cada
+   <button> hereda el borde y el fondo gris nativos del navegador. Esta es la
+   parte de Preflight que aplica a botones; :where() deja la especificidad en
+   0, de modo que cualquier utilidad (bg-*, border, p-*) o clase legada
+   (.btn, .link-danger) la sobrescribe. */
+@layer base {
+  /* Parte de Preflight para bordes: sin ella border, border-t, border-l-4 y
+     divide-* no se dibujan (border-style queda en none). Con especificidad 0,
+     los bordes que declara global.css (p. ej. input { border: 1px solid … })
+     y las utilidades de color/ancho siguen teniendo prioridad. */
+  :where(*, ::before, ::after) {
+    border-width: 0;
+    border-style: solid;
+    border-color: theme('colors.border-subtle');
+  }
+
+  :where(button) {
+    margin: 0;
+    padding: 0;
+    border-width: 0;
+    border-style: solid;
+    border-color: theme('colors.border-subtle');
+    background-color: transparent;
+    background-image: none;
+    color: inherit;
+    font-family: inherit;
+    font-size: 100%;
+    font-weight: inherit;
+    line-height: inherit;
+    text-transform: none;
+    cursor: pointer;
+  }
+
+  :where(button:disabled) {
+    cursor: default;
+  }
+}
+
 /* Baseline for the Material Symbols icon font used across the DIF screens
-   (mirrors the Stitch mockups, which reference icons by name via this class). */
-.material-symbols-outlined {
-  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
-  font-size: 24px;
-  line-height: 1;
-  display: inline-block;
-  vertical-align: middle;
-  user-select: none;
+   (mirrors the Stitch mockups, which reference icons by name via this class).
+   Va dentro de @layer components para que las utilidades de tamaño de cada
+   icono (text-[18px], text-[40px]…) tengan prioridad sobre los 24px base. */
+@layer components {
+  .material-symbols-outlined {
+    font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+    font-size: 24px;
+    line-height: 1;
+    display: inline-block;
+    vertical-align: middle;
+    user-select: none;
+  }
 }

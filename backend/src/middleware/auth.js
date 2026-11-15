@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken';
+import { JWT_SECRET } from '../utils/config.js';
 
 export function requireAuth(req, res, next) {
   const header = req.headers.authorization || '';
@@ -9,9 +10,10 @@ export function requireAuth(req, res, next) {
   }
 
   try {
-    req.user = jwt.verify(token, process.env.JWT_SECRET || 'dev_secret_change_me');
+    req.user = jwt.verify(token, JWT_SECRET);
     next();
   } catch {
     return res.status(401).json({ error: 'Token invalido o expirado' });
   }
 }
+

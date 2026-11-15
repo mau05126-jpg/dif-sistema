@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import pool from '../db/database.js';
+import { JWT_SECRET } from '../utils/config.js';
 
 export async function login(req, res) {
   const { email, password } = req.body || {};
@@ -18,7 +19,7 @@ export async function login(req, res) {
 
   const token = jwt.sign(
     { id: user.id, nombre: user.nombre, email: user.email, rol: user.rol },
-    process.env.JWT_SECRET || 'dev_secret_change_me',
+    JWT_SECRET,
     { expiresIn: '8h' }
   );
 

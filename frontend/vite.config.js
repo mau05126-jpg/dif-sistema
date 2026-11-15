@@ -7,7 +7,8 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://localhost:4000',
+        // Debe coincidir con PORT del backend; configurable por si 4000 está ocupado.
+        target: `http://localhost:${process.env.API_PORT || 4000}`,
         changeOrigin: true,
       },
     },

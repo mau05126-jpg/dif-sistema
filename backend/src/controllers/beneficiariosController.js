@@ -1,4 +1,46 @@
 import pool from '../db/database.js';
+import { cifrarBeneficiario, descifrarBeneficiario, hashBusqueda } from '../utils/cifrado.js';
+import { CURP_RE, curpDigitoValido } from '../services/extraccionRegistro.js';
+import { actorDe, diferencias, enTransaccion, referenciaBeneficiario, registrarAuditoria } from '../services/auditoria.js';
+
+// La CURP y los datos del tutor se guardan cifrados (utils/cifrado.js): se cifran
+// al escribir y se descifran al responder. Toda alta, edición o baja queda en la
+// bitácora de auditoría dentro de la misma transacción.
+
+const COLUMNAS = [
+  'nombre', 'apellido_paterno', 'apellido_materno', 'curp', 'fecha_nacimiento', 'genero',
+  'telefono', 'direccion', 'municipio', 'estado_civil', 'nivel_socioeconomico', 'notas',
+  'escuela_cct', 'escuela_nombre', 'grado', 'grupo', 'peso', 'talla',
+  'tutor_nombre', 'tutor_curp', 'tutor_telefono',
+];
+
+const CURP_COMPLETA = new RegExp(`^${CURP_RE.source}$`);
+
+// CURP del alumno y del tutor: formato oficial y dígito verificador de RENAPO.
+// En una edición solo se valida la que cambia, para no bloquear la ficha de un
+// alumno cargado del padrón cuya CURP histórica no pasa la verificación.
+function validarCurps(datos, anterior = {}) {
+  const errores = [];
+  for (const [campo, etiqueta] of [['curp', 'CURP del alumno'], ['tutor_curp', 'CURP del tutor']]) {
+    const valor = datos[campo];
+    if (!valor || valor === anterior[campo]) continue;
+    if (!CURP_COMPLETA.test(valor)) errores.push(`${campo}: la ${etiqueta} no tiene el formato oficial de 18 caracteres`);
+    else if (!curpDigitoValido(valor)) errores.push(`${campo}: la ${etiqueta} no pasa el dígito verificador de RENAPO`);
+  }
+  if (datos.curp && datos.tutor_curp && datos.curp === datos.tutor_curp) errores.push('tutor_curp: no puede ser igual a la del alumno');
+  return errores;
+}
+
+const texto = (v) => (v === undefined || v === null || String(v).trim() === '' ? null : String(v).trim());
+const mayusculas = (v) => texto(v)?.toUpperCase() ?? null;
+
+function erroresDeMysql(err, res) {
+  if (err.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: 'Ya existe un beneficiario con ese CURP' });
+  if (err.code === 'ER_NO_REFERENCED_ROW_2') {
+    return res.status(422).json({ error: 'La escuela (CCT) no existe en el catálogo de escuelas', errores: ['escuela_cct: no existe en el catálogo'] });
+  }
+  throw err;
+}
 
 export async function list(req, res) {
   const { q, estado } = req.query;
@@ -9,26 +51,34 @@ export async function list(req, res) {
   let rows;
 
   if (q) {
-    const like = `%${q}%`;
+    // Cada palabra debe aparecer en alguno de los campos, en cualquier orden: así se
+    // encuentra "JUAN LUIS LOPEZ", "LOPEZ BARTOLO JUAN" o "lópez juan". El cotejamiento
+    // de la tabla (utf8mb4_0900_ai_ci) ignora mayúsculas y acentos. La CURP está
+    // cifrada: se encuentra solo completa (18 caracteres), por su índice curp_hash.
+    const palabras = String(q).trim().split(/\s+/).filter(Boolean).slice(0, 8);
+    const campos = "CONCAT_WS(' ', nombre, apellido_paterno, apellido_materno, escuela_cct, escuela_nombre)";
+    // Primero los alumnos cuyo PROPIO nombre o CURP coincide; después los que
+    // coinciden por escuela.
+    const delAlumno = "CONCAT_WS(' ', nombre, apellido_paterno, apellido_materno)";
+    const condiciones = palabras.map((p) => [`%${p.replace(/[\\%_]/g, (c) => `\\${c}`)}%`, hashBusqueda(p)]);
     [rows] = await pool.query(
       `SELECT * FROM beneficiarios
        WHERE ${activoClause}
-         AND (nombre LIKE ? OR apellido_paterno LIKE ? OR apellido_materno LIKE ? OR curp LIKE ?
-              OR escuela_cct LIKE ? OR escuela_nombre LIKE ?)
-       ORDER BY creado_en DESC`,
-      [like, like, like, like, like, like]
+         AND ${palabras.map(() => `(${campos} LIKE ? OR curp_hash = ?)`).join(' AND ')}
+       ORDER BY (${palabras.map(() => `(${delAlumno} LIKE ? OR curp_hash = ?)`).join(' AND ')}) DESC, creado_en DESC`,
+      [...condiciones.flat(), ...condiciones.flat()]
     );
   } else {
     [rows] = await pool.query(`SELECT * FROM beneficiarios WHERE ${activoClause} ORDER BY creado_en DESC`);
   }
 
-  res.json(rows);
+  res.json(rows.map(descifrarBeneficiario));
 }
 
 export async function get(req, res) {
   const [rows] = await pool.query('SELECT * FROM beneficiarios WHERE id = ?', [req.params.id]);
   if (!rows[0]) return res.status(404).json({ error: 'Beneficiario no encontrado' });
-  res.json(rows[0]);
+  res.json(descifrarBeneficiario(rows[0]));
 }
 
 export async function create(req, res) {
@@ -38,128 +88,99 @@ export async function create(req, res) {
     return res.status(400).json({ error: 'Nombre y apellido paterno son requeridos' });
   }
 
-  try {
-    const [result] = await pool.query(
-      `INSERT INTO beneficiarios
-         (nombre, apellido_paterno, apellido_materno, curp, fecha_nacimiento, genero,
-          telefono, direccion, municipio, estado_civil, nivel_socioeconomico, notas,
-          escuela_cct, escuela_nombre, grado, grupo, peso, talla,
-          tutor_nombre, tutor_curp, tutor_telefono)
-       VALUES
-         (:nombre, :apellido_paterno, :apellido_materno, :curp, :fecha_nacimiento, :genero,
-          :telefono, :direccion, :municipio, :estado_civil, :nivel_socioeconomico, :notas,
-          :escuela_cct, :escuela_nombre, :grado, :grupo, :peso, :talla,
-          :tutor_nombre, :tutor_curp, :tutor_telefono)`,
-      {
-        nombre: b.nombre,
-        apellido_paterno: b.apellido_paterno,
-        apellido_materno: b.apellido_materno || null,
-        curp: b.curp || null,
-        fecha_nacimiento: b.fecha_nacimiento || null,
-        genero: b.genero || null,
-        telefono: b.telefono || null,
-        direccion: b.direccion || null,
-        municipio: b.municipio || null,
-        estado_civil: b.estado_civil || null,
-        nivel_socioeconomico: b.nivel_socioeconomico || null,
-        notas: b.notas || null,
-        escuela_cct: b.escuela_cct || null,
-        escuela_nombre: b.escuela_nombre || null,
-        grado: b.grado || null,
-        grupo: b.grupo || null,
-        peso: b.peso || null,
-        talla: b.talla || null,
-        tutor_nombre: b.tutor_nombre || null,
-        tutor_curp: b.tutor_curp || null,
-        tutor_telefono: b.tutor_telefono || null,
-      }
-    );
+  const datos = Object.fromEntries(COLUMNAS.map((c) => [c, texto(b[c])]));
+  datos.curp = mayusculas(b.curp);
+  datos.tutor_curp = mayusculas(b.tutor_curp);
+  datos.escuela_cct = mayusculas(b.escuela_cct);
+  const errores = validarCurps(datos);
+  if (errores.length) return res.status(422).json({ error: errores[0].replace(/^\w+: /, ''), errores });
 
-    const [rows] = await pool.query('SELECT * FROM beneficiarios WHERE id = ?', [result.insertId]);
-    res.status(201).json(rows[0]);
+  try {
+    const id = await enTransaccion(pool, async (conn) => {
+      const fila = cifrarBeneficiario(datos);
+      const columnas = Object.keys(fila);
+      const [result] = await conn.query(
+        `INSERT INTO beneficiarios (${columnas.join(', ')}) VALUES (${columnas.map(() => '?').join(', ')})`,
+        columnas.map((c) => fila[c])
+      );
+      await registrarAuditoria(conn, actorDe(req), {
+        accion: 'ALTA',
+        tabla: 'beneficiarios',
+        registroId: result.insertId,
+        detalles: { referencia: referenciaBeneficiario(datos), origen: 'formulario', cambios: diferencias({}, datos, COLUMNAS) },
+      });
+      return result.insertId;
+    });
+    const [rows] = await pool.query('SELECT * FROM beneficiarios WHERE id = ?', [id]);
+    res.status(201).json(descifrarBeneficiario(rows[0]));
   } catch (err) {
-    if (err.code === 'ER_DUP_ENTRY') {
-      return res.status(409).json({ error: 'Ya existe un beneficiario con ese CURP' });
-    }
-    throw err;
+    return erroresDeMysql(err, res);
   }
 }
 
 export async function update(req, res) {
-  const [existingRows] = await pool.query('SELECT * FROM beneficiarios WHERE id = ?', [req.params.id]);
-  const existing = existingRows[0];
-  if (!existing) return res.status(404).json({ error: 'Beneficiario no encontrado' });
-
   const b = req.body || {};
-
   try {
-    await pool.query(
-      `UPDATE beneficiarios SET
-         nombre = :nombre,
-         apellido_paterno = :apellido_paterno,
-         apellido_materno = :apellido_materno,
-         curp = :curp,
-         fecha_nacimiento = :fecha_nacimiento,
-         genero = :genero,
-         telefono = :telefono,
-         direccion = :direccion,
-         municipio = :municipio,
-         estado_civil = :estado_civil,
-         nivel_socioeconomico = :nivel_socioeconomico,
-         notas = :notas,
-         escuela_cct = :escuela_cct,
-         escuela_nombre = :escuela_nombre,
-         grado = :grado,
-         grupo = :grupo,
-         peso = :peso,
-         talla = :talla,
-         tutor_nombre = :tutor_nombre,
-         tutor_curp = :tutor_curp,
-         tutor_telefono = :tutor_telefono,
-         actualizado_en = NOW()
-       WHERE id = :id`,
-      {
-        id: req.params.id,
-        nombre: b.nombre ?? existing.nombre,
-        apellido_paterno: b.apellido_paterno ?? existing.apellido_paterno,
-        apellido_materno: b.apellido_materno ?? existing.apellido_materno,
-        curp: b.curp ?? existing.curp,
-        fecha_nacimiento: b.fecha_nacimiento ?? existing.fecha_nacimiento,
-        genero: b.genero ?? existing.genero,
-        telefono: b.telefono ?? existing.telefono,
-        direccion: b.direccion ?? existing.direccion,
-        municipio: b.municipio ?? existing.municipio,
-        estado_civil: b.estado_civil ?? existing.estado_civil,
-        nivel_socioeconomico: b.nivel_socioeconomico ?? existing.nivel_socioeconomico,
-        notas: b.notas ?? existing.notas,
-        escuela_cct: b.escuela_cct ?? existing.escuela_cct,
-        escuela_nombre: b.escuela_nombre ?? existing.escuela_nombre,
-        grado: b.grado ?? existing.grado,
-        grupo: b.grupo ?? existing.grupo,
-        peso: b.peso ?? existing.peso,
-        talla: b.talla ?? existing.talla,
-        tutor_nombre: b.tutor_nombre ?? existing.tutor_nombre,
-        tutor_curp: b.tutor_curp ?? existing.tutor_curp,
-        tutor_telefono: b.tutor_telefono ?? existing.tutor_telefono,
-      }
-    );
+    const resultado = await enTransaccion(pool, async (conn) => {
+      const [[fila]] = await conn.query('SELECT * FROM beneficiarios WHERE id = ? FOR UPDATE', [req.params.id]);
+      if (!fila) return { status: 404 };
+      const anterior = descifrarBeneficiario(fila);
 
-    const [rows] = await pool.query('SELECT * FROM beneficiarios WHERE id = ?', [req.params.id]);
-    res.json(rows[0]);
-  } catch (err) {
-    if (err.code === 'ER_DUP_ENTRY') {
-      return res.status(409).json({ error: 'Ya existe un beneficiario con ese CURP' });
+      // Solo los campos enviados; los demás conservan su valor.
+      const datos = {};
+      for (const c of COLUMNAS) if (c in b) datos[c] = texto(b[c]);
+      for (const c of ['curp', 'tutor_curp', 'escuela_cct']) if (c in datos) datos[c] = mayusculas(datos[c]);
+      const errores = validarCurps({ ...anterior, ...datos }, anterior);
+      if (errores.length) return { status: 422, errores };
+
+      const cambios = diferencias(anterior, datos, COLUMNAS);
+      if (Object.keys(cambios).length) {
+        // Se reescriben solo las columnas que cambiaron (una CURP sin cambios no se recifra).
+        const nuevos = cifrarBeneficiario(Object.fromEntries(Object.keys(cambios).map((c) => [c, datos[c]])));
+        const columnas = Object.keys(nuevos);
+        await conn.query(
+          `UPDATE beneficiarios SET ${columnas.map((c) => `${c} = ?`).join(', ')}, actualizado_en = NOW() WHERE id = ?`,
+          [...columnas.map((c) => nuevos[c]), fila.id]
+        );
+        await registrarAuditoria(conn, actorDe(req), {
+          accion: 'EDICION',
+          tabla: 'beneficiarios',
+          registroId: fila.id,
+          detalles: { referencia: referenciaBeneficiario({ ...anterior, ...datos }), origen: 'formulario', cambios },
+        });
+      }
+      return { status: 200 };
+    });
+    if (resultado.status === 404) return res.status(404).json({ error: 'Beneficiario no encontrado' });
+    if (resultado.status === 422) {
+      return res.status(422).json({ error: resultado.errores[0].replace(/^\w+: /, ''), errores: resultado.errores });
     }
-    throw err;
+    const [rows] = await pool.query('SELECT * FROM beneficiarios WHERE id = ?', [req.params.id]);
+    res.json(descifrarBeneficiario(rows[0]));
+  } catch (err) {
+    return erroresDeMysql(err, res);
   }
 }
 
 export async function remove(req, res) {
-  const [existingRows] = await pool.query('SELECT id FROM beneficiarios WHERE id = ?', [req.params.id]);
-  if (!existingRows[0]) return res.status(404).json({ error: 'Beneficiario no encontrado' });
-
-  await pool.query('UPDATE beneficiarios SET activo = 0, actualizado_en = NOW() WHERE id = ?', [req.params.id]);
-
+  const encontrado = await enTransaccion(pool, async (conn) => {
+    const [[fila]] = await conn.query(
+      'SELECT id, nombre, apellido_paterno, apellido_materno, activo FROM beneficiarios WHERE id = ? FOR UPDATE',
+      [req.params.id]
+    );
+    if (!fila) return false;
+    if (fila.activo === 1) {
+      await conn.query('UPDATE beneficiarios SET activo = 0, actualizado_en = NOW() WHERE id = ?', [fila.id]);
+      await registrarAuditoria(conn, actorDe(req), {
+        accion: 'BAJA',
+        tabla: 'beneficiarios',
+        registroId: fila.id,
+        detalles: { referencia: referenciaBeneficiario(fila), cambios: { activo: { antes: '1', despues: '0' } } },
+      });
+    }
+    return true;
+  });
+  if (!encontrado) return res.status(404).json({ error: 'Beneficiario no encontrado' });
   res.status(204).end();
 }
 

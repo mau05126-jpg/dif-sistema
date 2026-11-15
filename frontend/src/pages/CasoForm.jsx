@@ -1,12 +1,18 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import client from '../api/client.js';
+import { useAuth } from '../context/AuthContext.jsx';
+import { canManage } from '../utils/roles.js';
 
 export default function CasoForm() {
   const { id } = useParams();
   const editing = Boolean(id);
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
+  // Consultor ve el caso y sus notas, pero sin poder modificarlos
+  // (el backend responde 403 a PUT /casos/:id y POST /casos/:id/notas).
+  const canWrite = canManage(user?.rol);
 
   const [beneficiarioId, setBeneficiarioId] = useState(searchParams.get('beneficiario_id') || '');
   const [beneficiarioLabel, setBeneficiarioLabel] = useState('');
@@ -104,109 +110,116 @@ export default function CasoForm() {
   return (
     <div>
       <h1>{editing ? 'Caso' : 'Nuevo caso'}</h1>
+      {!canWrite && <div className="alert alert-info">Modo consulta: su rol no permite modificar este caso.</div>}
       {error && <div className="alert alert-error">{error}</div>}
 
-      <form className="card form-grid" onSubmit={handleSubmit}>
-        <label className="span-2">
-          Beneficiario *
-          {editing ? (
-            <input value={beneficiarioLabel} disabled />
-          ) : beneficiarioId ? (
-            <div className="picked-item">
-              <span>{beneficiarioLabel}</span>
-              <button
-                type="button"
-                className="link-danger"
-                onClick={() => {
-                  setBeneficiarioId('');
-                  setBeneficiarioLabel('');
-                }}
-              >
-                Cambiar
-              </button>
-            </div>
-          ) : (
-            <>
-              <input
-                placeholder="Buscar beneficiario por nombre..."
-                value={beneficiarioQuery}
-                onChange={(e) => setBeneficiarioQuery(e.target.value)}
-              />
-              {sugerencias.length > 0 && (
-                <ul className="suggestions">
-                  {sugerencias.map((b) => (
-                    <li key={b.id} onClick={() => pickBeneficiario(b)}>
-                      {b.nombre} {b.apellido_paterno} {b.apellido_materno}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </>
-          )}
-        </label>
+      <form className="card" onSubmit={handleSubmit}>
+        <fieldset className="form-grid" disabled={!canWrite}>
+          <label className="span-2">
+            Beneficiario *
+            {editing ? (
+              <input value={beneficiarioLabel} disabled />
+            ) : beneficiarioId ? (
+              <div className="picked-item">
+                <span>{beneficiarioLabel}</span>
+                <button
+                  type="button"
+                  className="link-danger"
+                  onClick={() => {
+                    setBeneficiarioId('');
+                    setBeneficiarioLabel('');
+                  }}
+                >
+                  Cambiar
+                </button>
+              </div>
+            ) : (
+              <>
+                <input
+                  placeholder="Buscar beneficiario por nombre..."
+                  value={beneficiarioQuery}
+                  onChange={(e) => setBeneficiarioQuery(e.target.value)}
+                />
+                {sugerencias.length > 0 && (
+                  <ul className="suggestions">
+                    {sugerencias.map((b) => (
+                      <li key={b.id} onClick={() => pickBeneficiario(b)}>
+                        {b.nombre} {b.apellido_paterno} {b.apellido_materno}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
+          </label>
 
-        <label>
-          Tipo de apoyo *
-          <select value={form.tipo_apoyo} onChange={set('tipo_apoyo')} required>
-            <option value="">Seleccionar...</option>
-            <option value="alimentario">Alimentario</option>
-            <option value="medico">Medico</option>
-            <option value="psicologico">Psicologico</option>
-            <option value="legal">Legal</option>
-            <option value="economico">Economico</option>
-            <option value="educativo">Educativo</option>
-            <option value="otro">Otro</option>
-          </select>
-        </label>
-        <label>
-          Responsable
-          <input value={form.responsable} onChange={set('responsable')} />
-        </label>
-        <label>
-          Estado
-          <select value={form.estado} onChange={set('estado')}>
-            <option value="abierto">Abierto</option>
-            <option value="en_proceso">En proceso</option>
-            <option value="cerrado">Cerrado</option>
-          </select>
-        </label>
-        <label>
-          Prioridad
-          <select value={form.prioridad} onChange={set('prioridad')}>
-            <option value="baja">Baja</option>
-            <option value="media">Media</option>
-            <option value="alta">Alta</option>
-          </select>
-        </label>
-        <label className="span-2">
-          Descripcion
-          <textarea rows={3} value={form.descripcion} onChange={set('descripcion')} />
-        </label>
+          <label>
+            Tipo de apoyo *
+            <select value={form.tipo_apoyo} onChange={set('tipo_apoyo')} required>
+              <option value="">Seleccionar...</option>
+              <option value="alimentario">Alimentario</option>
+              <option value="medico">Medico</option>
+              <option value="psicologico">Psicologico</option>
+              <option value="legal">Legal</option>
+              <option value="economico">Economico</option>
+              <option value="educativo">Educativo</option>
+              <option value="otro">Otro</option>
+            </select>
+          </label>
+          <label>
+            Responsable
+            <input value={form.responsable} onChange={set('responsable')} />
+          </label>
+          <label>
+            Estado
+            <select value={form.estado} onChange={set('estado')}>
+              <option value="abierto">Abierto</option>
+              <option value="en_proceso">En proceso</option>
+              <option value="cerrado">Cerrado</option>
+            </select>
+          </label>
+          <label>
+            Prioridad
+            <select value={form.prioridad} onChange={set('prioridad')}>
+              <option value="baja">Baja</option>
+              <option value="media">Media</option>
+              <option value="alta">Alta</option>
+            </select>
+          </label>
+          <label className="span-2">
+            Descripcion
+            <textarea rows={3} value={form.descripcion} onChange={set('descripcion')} />
+          </label>
+        </fieldset>
 
-        <div className="form-actions span-2">
+        <div className="form-actions">
           <button type="button" className="btn" onClick={() => navigate(-1)}>
-            Cancelar
+            {canWrite ? 'Cancelar' : 'Regresar'}
           </button>
-          <button type="submit" className="btn btn-primary" disabled={saving}>
-            {saving ? 'Guardando...' : 'Guardar'}
-          </button>
+          {canWrite && (
+            <button type="submit" className="btn btn-primary" disabled={saving}>
+              {saving ? 'Guardando...' : 'Guardar'}
+            </button>
+          )}
         </div>
       </form>
 
       {editing && (
         <div className="card">
           <h2>Seguimiento</h2>
-          <form className="note-form" onSubmit={handleAddNota}>
-            <textarea
-              rows={2}
-              placeholder="Agregar nota de seguimiento..."
-              value={nuevaNota}
-              onChange={(e) => setNuevaNota(e.target.value)}
-            />
-            <button className="btn btn-primary" type="submit">
-              Agregar nota
-            </button>
-          </form>
+          {canWrite && (
+            <form className="note-form" onSubmit={handleAddNota}>
+              <textarea
+                rows={2}
+                placeholder="Agregar nota de seguimiento..."
+                value={nuevaNota}
+                onChange={(e) => setNuevaNota(e.target.value)}
+              />
+              <button className="btn btn-primary" type="submit">
+                Agregar nota
+              </button>
+            </form>
+          )}
           <ul className="simple-list">
             {notas.length === 0 && <li className="muted">Sin notas de seguimiento</li>}
             {notas.map((n) => (

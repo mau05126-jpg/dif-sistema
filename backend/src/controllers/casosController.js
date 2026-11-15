@@ -130,7 +130,7 @@ export async function addNota(req, res) {
   const [result] = await pool.query('INSERT INTO notas_caso (caso_id, autor, nota) VALUES (?, ?, ?)', [
     req.params.id,
     autor || req.user?.nombre || null,
-    nota.trim(),
+    nota.trim (),
   ]);
 
   const [rows] = await pool.query('SELECT * FROM notas_caso WHERE id = ?', [result.insertId]);

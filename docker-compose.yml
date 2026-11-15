@@ -1,0 +1,27 @@
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: dif-mysql
+    restart: unless-stopped
+    # Las contraseñas salen de .env en la raíz del repo (no se versiona; ver .env.example).
+    # La app se conecta como `dif_app`, con privilegios solo sobre MYSQL_DATABASE;
+    # root queda para administración. MYSQL_USER/MYSQL_PASSWORD crean ese usuario
+    # automáticamente cuando el volumen es nuevo.
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Defina MYSQL_ROOT_PASSWORD en .env}
+      MYSQL_DATABASE: dif_sistema
+      MYSQL_USER: dif_app
+      MYSQL_PASSWORD: ${MYSQL_APP_PASSWORD:?Defina MYSQL_APP_PASSWORD en .env}
+    # Solo en la interfaz local: 3306 no queda expuesto a la red ni a internet.
+    ports:
+      - '127.0.0.1:3306:3306'
+    volumes:
+      - dif_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ['CMD-SHELL', 'mysqladmin ping -h localhost -uroot -p"$$MYSQL_ROOT_PASSWORD"']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  dif_mysql_data:
