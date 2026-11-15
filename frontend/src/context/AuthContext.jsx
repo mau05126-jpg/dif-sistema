@@ -9,11 +9,23 @@ export function AuthProvider({ children }) {
     return raw ? JSON.parse(raw) : null;
   });
 
-  async function login(email, password) {
-    const { data } = await client.post('/auth/login', { email, password });
+  // { token, user } de /auth/login o /auth/cambiar-password.
+  function guardarSesion(data) {
     localStorage.setItem('dif_token', data.token);
     localStorage.setItem('dif_user', JSON.stringify(data.user));
     setUser(data.user);
+  }
+
+  async function login(email, password) {
+    const { data } = await client.post('/auth/login', { email, password });
+    guardarSesion(data);
+    return data.user;
+  }
+
+  // Reemplaza la contraseña; el servidor cierra las demás sesiones y entrega un token nuevo.
+  async function cambiarPassword(actual, nueva) {
+    const { data } = await client.post('/auth/cambiar-password', { actual, nueva });
+    guardarSesion(data);
     return data.user;
   }
 
@@ -24,7 +36,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, login, logout }}>
+    <AuthContext.Provider value={{ user, login, logout, cambiarPassword }}>
       {children}
     </AuthContext.Provider>
   );

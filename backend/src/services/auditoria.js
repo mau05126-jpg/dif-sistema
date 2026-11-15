@@ -17,7 +17,7 @@ export const HASH_INICIAL = '0'.repeat(64);
 // consta que cambiaron.
 const PROTEGIDO = '[dato protegido]';
 
-function fechaLocal(d = new Date()) {
+export function fechaLocal(d = new Date()) {
   const p = (v, n = 2) => String(v).padStart(n, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`;
 }

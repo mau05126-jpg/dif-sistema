@@ -142,6 +142,15 @@ export default function AppLayout({ children }) {
             </div>
             <button
               type="button"
+              onClick={() => navigate('/cambiar-password')}
+              title="Cambiar contraseña"
+              aria-label="Cambiar contraseña"
+              className="rounded p-1.5 text-on-surface-variant transition-colors hover:bg-surface-container hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-container"
+            >
+              <span className="material-symbols-outlined text-[20px]">key</span>
+            </button>
+            <button
+              type="button"
               onClick={handleLogout}
               className="flex items-center gap-space-xs rounded bg-secondary px-space-sm py-1.5 font-label-md text-label-md text-pure-white shadow-sm transition-colors duration-200 hover:bg-on-secondary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary focus-visible:ring-offset-2"
             >

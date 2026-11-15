@@ -17,6 +17,8 @@ import AuditoriaForense from './pages/AuditoriaForense.jsx';
 import UsuariosRoles from './pages/UsuariosRoles.jsx';
 import CargaPadron from './pages/CargaPadron.jsx';
 import RegistroPdf from './pages/RegistroPdf.jsx';
+import CambiarPassword from './pages/CambiarPassword.jsx';
+import { useAuth } from './context/AuthContext.jsx';
 
 // Dashboard and Beneficiarios ship their own sidebar/topbar chrome (AppLayout),
 // so the classic top Navbar is only rendered for the pages that still use it.
@@ -30,6 +32,7 @@ const SELF_LAYOUT_PATHS = new Set([
   '/auditoria',
   '/usuarios',
   '/admin/carga-padron',
+  '/cambiar-password',
 ]);
 
 // /beneficiarios/:id (the read-only expediente) ships AppLayout too; /nuevo
@@ -38,6 +41,11 @@ const BENEFICIARIO_DETALLE_RE = /^\/beneficiarios\/(?!nuevo$)[^/]+$/;
 
 export default function App() {
   const location = useLocation();
+  const { user } = useAuth();
+
+  // Contraseña temporal pendiente: ninguna otra pantalla hasta reemplazarla.
+  if (user?.debeCambiarPassword && location.pathname !== '/login') return <CambiarPassword obligatorio />;
+
   const hasOwnLayout =
     SELF_LAYOUT_PATHS.has(location.pathname) || BENEFICIARIO_DETALLE_RE.test(location.pathname);
 
@@ -64,6 +72,7 @@ export default function App() {
             <Route path="/escuelas" element={<Escuelas />} />
             <Route path="/busqueda-avanzada" element={<BusquedaAvanzada />} />
             <Route path="/reportes" element={<ReportesOficiales />} />
+            <Route path="/cambiar-password" element={<CambiarPassword />} />
             <Route element={<AdminRoute />}>
               <Route path="/auditoria" element={<AuditoriaForense />} />
               <Route path="/usuarios" element={<UsuariosRoles />} />

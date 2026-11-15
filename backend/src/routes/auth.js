@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
-import { login, me } from '../controllers/authController.js';
+import { cambiarPassword, login, me } from '../controllers/authController.js';
 import { requireAuth } from '../middleware/auth.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 
@@ -19,5 +19,7 @@ const limiteLogin = rateLimit({
 
 router.post('/login', limiteLogin, asyncHandler(login));
 router.get('/me', requireAuth, asyncHandler(me));
+// Mismo límite que el login: también comprueba una contraseña.
+router.post('/cambiar-password', limiteLogin, requireAuth, asyncHandler(cambiarPassword));
 
 export default router;

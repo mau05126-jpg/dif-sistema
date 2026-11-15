@@ -278,7 +278,7 @@ async function revisarAuditoriaInmutable() {
 
 // Factor de costo de bcrypt para contraseñas nuevas. Los hashes ya guardados con
 // otro costo siguen verificándose: bcrypt guarda el costo dentro del propio hash.
-const BCRYPT_COSTO = 12;
+export const BCRYPT_COSTO = 12;
 
 async function seedAdmin() {
   const [rows] = await pool.query('SELECT COUNT(*) AS n FROM usuarios');
@@ -359,6 +359,16 @@ try {
       creado_en DATETIME DEFAULT CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   `);
+  // Gestión de cuentas (Usuarios y Roles). Las cuentas no se borran: se desactivan
+  // (activo = 0), porque la auditoría las referencia con ON DELETE RESTRICT.
+  // sesion_version va dentro del JWT: subirla (desactivar, cambiar rol o contraseña)
+  // cierra al instante las sesiones abiertas de esa cuenta. debe_cambiar_password
+  // obliga a reemplazar la contraseña temporal que generó el Administrador.
+  await asegurarColumna('usuarios', 'cargo', 'VARCHAR(150) NULL AFTER nombre');
+  await asegurarColumna('usuarios', 'activo', 'TINYINT(1) NOT NULL DEFAULT 1 AFTER rol');
+  await asegurarColumna('usuarios', 'debe_cambiar_password', 'TINYINT(1) NOT NULL DEFAULT 0 AFTER activo');
+  await asegurarColumna('usuarios', 'sesion_version', 'INT NOT NULL DEFAULT 0 AFTER debe_cambiar_password');
+  await asegurarColumna('usuarios', 'ultimo_acceso', 'DATETIME NULL AFTER sesion_version');
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS beneficiarios (

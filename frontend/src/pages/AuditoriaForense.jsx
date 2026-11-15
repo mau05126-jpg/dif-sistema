@@ -18,7 +18,7 @@ const ACCIONES = {
   CARGA: { etiqueta: 'Carga', badge: 'bg-surface-container-highest text-on-surface', dot: 'bg-on-surface-variant' },
 };
 
-const TABLAS = { beneficiarios: 'Beneficiarios', documentos: 'Documentos', escuelas: 'Escuelas' };
+const TABLAS = { beneficiarios: 'Beneficiarios', documentos: 'Documentos', escuelas: 'Escuelas', usuarios: 'Usuarios' };
 const ROLES = { admin: 'Administrador', operador: 'Operador', consultor: 'Consultor' };
 const ORIGENES = {
   formulario: 'Formulario de beneficiario',
@@ -27,6 +27,12 @@ const ORIGENES = {
   registro_pdf: 'Registro por PDF',
   alta_manual: 'Alta manual de plantel',
   edicion_manual: 'Edición de plantel',
+  alta_usuario: 'Alta de usuario',
+  edicion_usuario: 'Edición de usuario',
+  baja_usuario: 'Suspensión de usuario',
+  reactivacion_usuario: 'Reactivación de usuario',
+  restablecer_contrasena: 'Contraseña restablecida por el Administrador',
+  cambio_contrasena: 'Cambio de contraseña por el propio usuario',
 };
 
 const ETIQUETA_CAMPO = {
@@ -36,6 +42,7 @@ const ETIQUETA_CAMPO = {
   tutor_nombre: 'Nombre del tutor', tutor_curp: 'CURP del tutor', tutor_telefono: 'Teléfono del tutor', activo: 'Activo',
   estado_civil: 'Estado civil', nivel_socioeconomico: 'Nivel socioeconómico', notas: 'Notas',
   cct: 'CCT', localidad: 'Localidad', nivel: 'Nivel', turno: 'Turno', sostenimiento: 'Sostenimiento', marginacion: 'Marginación',
+  cargo: 'Cargo', email: 'Correo', rol: 'Rol',
 };
 
 function fechaHora(valor) {

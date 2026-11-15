@@ -18,6 +18,19 @@ client.interceptors.response.use(
         window.location.assign('/login');
       }
     }
+    // Contraseña temporal pendiente (p. ej. el Administrador la restableció con la
+    // sesión abierta): se marca la sesión y App muestra la pantalla de cambio.
+    if (err.response?.status === 403 && err.response.data?.codigo === 'CAMBIO_PASSWORD') {
+      try {
+        const user = JSON.parse(localStorage.getItem('dif_user') || 'null');
+        if (user && !user.debeCambiarPassword) {
+          localStorage.setItem('dif_user', JSON.stringify({ ...user, debeCambiarPassword: true }));
+          window.location.assign('/');
+        }
+      } catch {
+        // dif_user ilegible: el siguiente 401 llevará al login.
+      }
+    }
     return Promise.reject(err);
   }
 );
