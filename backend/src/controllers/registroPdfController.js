@@ -17,6 +17,7 @@ import { DESCRIPCION_METODO, vincularConPadron } from '../services/vinculacionPa
 import { cicloEscolarDe, validarCiclo } from '../utils/cicloEscolar.js';
 import { cifrarBeneficiario, descifrarBeneficiario } from '../utils/cifrado.js';
 import { actorDe, diferencias, referenciaBeneficiario, registrarAuditoria } from '../services/auditoria.js';
+import { actualizarEstado, conEstado } from '../services/estadoRegistro.js';
 import { COLUMNAS_FICHA } from '../services/extraccionRegistro.js';
 
 // Campos críticos de identidad y plantel. Si el OCR los leyó con confianza menor al
@@ -189,6 +190,7 @@ export async function registrarDesdePdf(req, res) {
     const { existente } = vinculo;
     let beneficiarioId;
     let accion;
+    let estadoTrasFicha; // estado_registro después de guardar la ficha y antes del expediente
     const columnas = Object.keys(cambios);
     // Lo que se escribe: CURP y datos del tutor cifrados, más los índices de la CURP.
     const fila = cifrarBeneficiario(cambios);
@@ -213,7 +215,10 @@ export async function registrarDesdePdf(req, res) {
       }
       beneficiarioId = existente.id;
       accion = 'actualizado';
-      const cambiosAuditados = diferencias(anterior, cambios, COLUMNAS_FICHA);
+      // Estado tras los datos de la ficha; el expediente archivado abajo puede avanzarlo otra vez.
+      const estado = await actualizarEstado(conn, beneficiarioId, anterior.estado_registro);
+      estadoTrasFicha = estado ? estado.despues : anterior.estado_registro;
+      const cambiosAuditados = conEstado(diferencias(anterior, cambios, COLUMNAS_FICHA), estado);
       if (reactivar) cambiosAuditados.activo = { antes: '0', despues: '1' };
       if (Object.keys(cambiosAuditados).length) {
         await registrarAuditoria(conn, actor, {
@@ -237,6 +242,8 @@ export async function registrarDesdePdf(req, res) {
       );
       beneficiarioId = r.insertId;
       accion = 'creado';
+      const estado = await actualizarEstado(conn, beneficiarioId);
+      estadoTrasFicha = estado?.despues;
       await registrarAuditoria(conn, actor, {
         accion: 'ALTA',
         tabla: 'beneficiarios',
@@ -246,7 +253,7 @@ export async function registrarDesdePdf(req, res) {
           origen: 'registro_pdf',
           ciclo_escolar: cicloEscolar,
           correccionesOperador: correcciones.map((c) => c.campo),
-          cambios: diferencias({}, cambios, COLUMNAS_FICHA),
+          cambios: conEstado(diferencias({}, cambios, COLUMNAS_FICHA), estado),
         },
       });
     }
@@ -306,6 +313,8 @@ export async function registrarDesdePdf(req, res) {
           `${tipoDef.numero}. ${tipoDef.etiqueta} (registro por PDF${contiene})`.slice(0, 255),
           guardado.archivo, guardado.mime, guardado.tamano_bytes, guardado.sha256, autor.id]
       );
+      // Con el expediente del ciclo vigente el alumno puede pasar a "documentación entregada".
+      const estadoPorExpediente = await actualizarEstado(conn, beneficiarioId, estadoTrasFicha);
       await registrarAuditoria(conn, actor, {
         accion: 'ALTA',
         tabla: 'documentos',
@@ -318,6 +327,7 @@ export async function registrarDesdePdf(req, res) {
           ciclo_escolar: cicloEscolar,
           sha256: guardado.sha256,
           origen: 'registro_pdf',
+          ...(estadoPorExpediente ? { estado_beneficiario: estadoPorExpediente } : {}),
         },
       });
       documento = {

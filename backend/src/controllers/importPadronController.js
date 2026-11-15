@@ -5,6 +5,7 @@ import { leerPadronExcel } from '../utils/leerPadronExcel.js';
 import { cicloEscolarDe } from '../utils/cicloEscolar.js';
 import { cifrarBeneficiario } from '../utils/cifrado.js';
 import { actorDe, registrarAuditoria } from '../services/auditoria.js';
+import { recalcularEstados } from '../services/estadoRegistro.js';
 
 // Carga del padrón (hojas "Menores" y "Escuelas") como proceso en segundo
 // plano: POST devuelve un jobId de inmediato y el frontend consulta el avance
@@ -103,6 +104,9 @@ async function procesar(job) {
     await insertarPorLotes(conn, SQL_MENORES, COLUMNAS_MENOR, menores.map(cifrarBeneficiario), (n) => {
       job.procesados.menores = n;
     }, [ciclo, ciclo]);
+    // Los alumnos nuevos entran como preregistro; los existentes pueden cambiar de estado
+    // si el Excel les completó algún dato del registro.
+    const estadosCambiados = await recalcularEstados(conn, { ciclo });
 
     // Un evento de auditoría por tabla con los totales (no uno por alumno), en la
     // misma transacción: si la carga se revierte, los eventos también.
@@ -124,6 +128,7 @@ async function procesar(job) {
         actualizados: menores.length - nuevos,
         omitidos: omitidos.menores.length,
         sinPlantelEnCatalogo: job.omitidos.sinPlantel,
+        estadosRecalculados: estadosCambiados,
       },
     });
 

@@ -6,6 +6,78 @@ import ContenidoExpediente from '../components/ContenidoExpediente.jsx';
 import VisorDocumento, { formatoTamano } from '../components/VisorDocumento.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { canManage } from '../utils/roles.js';
+import { ESTADOS_REGISTRO, EstadoRegistroBadge } from '../components/EstadoRegistro.jsx';
+
+// Etapas del trámite en orden; la baja se muestra aparte.
+const ETAPAS = ['preregistro', 'registro_completo', 'documentacion_entregada'];
+
+// Avance del registro del alumno: etapa actual y lo que falta para la siguiente.
+// El estado y los faltantes los calcula el backend (services/estadoRegistro.js).
+function AvanceRegistro({ estado, faltantes = [] }) {
+  const indice = ETAPAS.indexOf(estado);
+  return (
+    <section aria-label="Avance del registro" className="mb-space-lg w-full rounded-xl bg-pure-white p-space-lg shadow-sm">
+      <div className="mb-space-md flex flex-wrap items-center justify-between gap-space-sm">
+        <div className="flex items-center gap-space-sm">
+          <span className="material-symbols-outlined text-[22px] text-primary">timeline</span>
+          <h2 className="font-headline-sm text-headline-sm text-on-surface">Avance del Registro</h2>
+        </div>
+        <EstadoRegistroBadge estado={estado} />
+      </div>
+      {estado === 'baja' ? (
+        <p className="font-body-sm text-body-sm text-on-surface-variant">
+          El alumno está dado de baja del padrón. Al reactivarse, su estado se vuelve a calcular con sus datos y su expediente.
+        </p>
+      ) : (
+        <>
+          <ol className="grid grid-cols-1 gap-space-sm sm:grid-cols-3">
+            {ETAPAS.map((etapa, i) => {
+              const hecha = i <= indice;
+              return (
+                <li
+                  key={etapa}
+                  aria-current={i === indice ? 'step' : undefined}
+                  className={`flex items-start gap-space-sm rounded-lg p-space-sm ${
+                    i === indice ? 'bg-primary-fixed/40' : hecha ? 'bg-surface-container-low' : 'bg-surface-container-lowest ring-1 ring-border-subtle'
+                  }`}
+                >
+                  <span
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-label-md text-label-md ${
+                      hecha ? 'bg-primary-container text-on-primary' : 'bg-surface-container text-on-surface-variant'
+                    }`}
+                  >
+                    {hecha ? <span className="material-symbols-outlined text-[16px]">check</span> : i + 1}
+                  </span>
+                  <div className="flex flex-col">
+                    <span className={`font-label-md text-label-md ${hecha ? 'text-on-surface' : 'text-on-surface-variant'}`}>
+                      {ESTADOS_REGISTRO[etapa].etiqueta}
+                    </span>
+                    <span className="font-body-sm text-[12px] text-on-surface-variant">{ESTADOS_REGISTRO[etapa].descripcion}</span>
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+          {faltantes.length > 0 && (
+            <p className="mt-space-md flex items-start gap-space-xs font-body-sm text-body-sm text-status-warning">
+              <span className="material-symbols-outlined text-[18px]">info</span>
+              <span>
+                Para el registro completo falta: <strong>{faltantes.join(', ')}</strong>. Se completa con el Registro por PDF del
+                Formato DIFEM o editando la ficha.
+              </span>
+            </p>
+          )}
+          {estado === 'registro_completo' && (
+            <p className="mt-space-md flex items-start gap-space-xs font-body-sm text-body-sm text-on-surface-variant">
+              <span className="material-symbols-outlined text-[18px]">upload_file</span>
+              <span>Falta archivar el Expediente Integral del ciclo escolar vigente.</span>
+            </p>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
 
 const CASO_STATUS_STYLE = {
   abierto: { label: 'Pendiente', badge: 'bg-amber-50 text-status-warning', dot: 'bg-status-warning' },
@@ -136,6 +208,12 @@ export default function BeneficiarioDetalle() {
     setDocsTodos(data);
   }
 
+  // Tras subir o quitar un documento: el expediente del ciclo cambia el estado de registro.
+  async function loadDocsYEstado() {
+    const [, b] = await Promise.all([loadDocs(), client.get(`/beneficiarios/${id}`)]);
+    setBeneficiario(b.data);
+  }
+
   async function load() {
     try {
       const [b, c] = await Promise.all([
@@ -204,7 +282,7 @@ export default function BeneficiarioDetalle() {
       await client.post(`/beneficiarios/${id}/documentos`, fd, {
         onUploadProgress: (e) => e.total && setSubiendo((s) => ({ ...s, [key]: Math.round((e.loaded / e.total) * 100) })),
       });
-      await loadDocs();
+      await loadDocsYEstado();
       flashNotice(`Se anexó "${file.name}" a ${label} (ciclo ${ciclo}).`);
     } catch (err) {
       flashNotice(err.response?.data?.error || `No se pudo subir "${file.name}".`, 'error');
@@ -220,7 +298,7 @@ export default function BeneficiarioDetalle() {
     if (!window.confirm(`¿Quitar "${doc.nombre_original}" de ${label}? El archivo se conserva en el historial.`)) return;
     try {
       await client.delete(`/documentos/${doc.id}`);
-      await loadDocs();
+      await loadDocsYEstado();
       flashNotice(`Se quitó el documento de ${label}.`);
     } catch (err) {
       flashNotice(err.response?.data?.error || 'No se pudo quitar el documento.', 'error');
@@ -253,7 +331,6 @@ export default function BeneficiarioDetalle() {
     .join(' ');
   const edad = edadDe(beneficiario.fecha_nacimiento);
   const imc = imcDe(beneficiario.peso, beneficiario.talla);
-  const expedienteCompleto = Boolean(beneficiario.curp && beneficiario.escuela_cct);
   const telefonoTutor = (beneficiario.tutor_telefono || '').replace(/\D/g, '');
 
   return (
@@ -334,11 +411,7 @@ export default function BeneficiarioDetalle() {
                   <span className="rounded bg-surface-container-highest px-space-sm py-0.5 font-data-mono-sm text-data-mono-sm text-primary">
                     #DIF-{String(beneficiario.id).padStart(5, '0')}
                   </span>
-                  {expedienteCompleto && (
-                    <span className="flex items-center gap-1 rounded bg-status-success/15 px-space-sm py-0.5 font-label-sm text-label-sm text-status-success">
-                      <span className="material-symbols-outlined text-[14px]">nutrition</span> Expediente Completo
-                    </span>
-                  )}
+                  <EstadoRegistroBadge estado={beneficiario.estado_registro} className="!py-0.5" />
                 </div>
                 <h1 className="font-headline-lg text-headline-lg leading-tight text-primary">{nombreCompleto}</h1>
                 <div className="mt-space-xs flex flex-wrap items-center gap-space-md text-on-surface-variant">
@@ -394,6 +467,8 @@ export default function BeneficiarioDetalle() {
             </div>
           </div>
         </section>
+
+        <AvanceRegistro estado={beneficiario.estado_registro} faltantes={beneficiario.faltantes_registro} />
 
         <div className="grid w-full grid-cols-1 gap-space-lg lg:grid-cols-12">
           {/* Columna izquierda */}

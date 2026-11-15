@@ -4,6 +4,7 @@ import { DOCUMENTOS_PADRON } from '../catalogos/tiposDocumento.js';
 import { DESCRIPCION_METODO, vincularConPadron } from '../services/vinculacionPadron.js';
 import { cifrarBeneficiario, descifrarBeneficiario } from '../utils/cifrado.js';
 import { actorDe, diferencias, referenciaBeneficiario, registrarAuditoria } from '../services/auditoria.js';
+import { actualizarEstado, conEstado } from '../services/estadoRegistro.js';
 
 // La ficha llega en claro y se guarda con la CURP y los datos del tutor cifrados.
 async function filaCompleta(conn, id) {
@@ -68,7 +69,8 @@ export async function registrarManual(req, res) {
       );
       beneficiarioId = existente.id;
       accion = 'actualizado';
-      const cambios = diferencias(anterior, ficha, COLUMNAS_FICHA);
+      const estado = await actualizarEstado(conn, beneficiarioId, anterior.estado_registro);
+      const cambios = conEstado(diferencias(anterior, ficha, COLUMNAS_FICHA), estado);
       if (reactivar) cambios.activo = { antes: '0', despues: '1' };
       if (Object.keys(cambios).length) {
         await registrarAuditoria(conn, actorDe(req), {
@@ -85,11 +87,12 @@ export async function registrarManual(req, res) {
       );
       beneficiarioId = r.insertId;
       accion = 'creado';
+      const estado = await actualizarEstado(conn, beneficiarioId);
       await registrarAuditoria(conn, actorDe(req), {
         accion: 'ALTA',
         tabla: 'beneficiarios',
         registroId: beneficiarioId,
-        detalles: { referencia: referenciaBeneficiario(ficha), origen: 'registro_manual', cambios: diferencias({}, ficha, COLUMNAS_FICHA) },
+        detalles: { referencia: referenciaBeneficiario(ficha), origen: 'registro_manual', cambios: conEstado(diferencias({}, ficha, COLUMNAS_FICHA), estado) },
       });
     }
     await conn.commit();
@@ -146,7 +149,8 @@ export async function editarFicha(req, res) {
       `UPDATE beneficiarios SET ${columnas.map((c) => `${c} = ?`).join(', ')}, actualizado_en = NOW() WHERE id = ?`,
       [...columnas.map((c) => fila[c]), existente.id]
     );
-    const cambios = diferencias(anterior, completa, COLUMNAS_FICHA);
+    const estado = await actualizarEstado(conn, existente.id, anterior.estado_registro);
+    const cambios = conEstado(diferencias(anterior, completa, COLUMNAS_FICHA), estado);
     if (Object.keys(cambios).length) {
       await registrarAuditoria(conn, actorDe(req), {
         accion: 'EDICION',

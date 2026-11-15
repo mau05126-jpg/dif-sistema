@@ -1,4 +1,5 @@
 import pool from '../db/database.js';
+import { ESTADOS } from '../services/estadoRegistro.js';
 
 export async function stats(req, res) {
   const [[{ n: totalBeneficiarios }]] = await pool.query(
@@ -20,6 +21,14 @@ export async function stats(req, res) {
     `SELECT COUNT(*) AS n FROM beneficiarios
      WHERE activo = 1 AND (curp_hash IS NULL OR escuela_cct IS NULL OR escuela_cct = '')`
   );
+
+  // Estado de registro (services/estadoRegistro.js) y cobertura documental del ciclo
+  // vigente: alumnos activos con documentación entregada / alumnos activos.
+  const [conteoEstados] = await pool.query('SELECT estado_registro, COUNT(*) AS n FROM beneficiarios GROUP BY estado_registro');
+  const estadosRegistro = Object.fromEntries(ESTADOS.map((e) => [e, Number(conteoEstados.find((f) => f.estado_registro === e)?.n || 0)]));
+  const coberturaDocumental = totalBeneficiarios
+    ? Math.round((estadosRegistro.documentacion_entregada / totalBeneficiarios) * 10000) / 100
+    : 0;
 
   const [porGrado] = await pool.query(
     `SELECT grado, COUNT(*) AS n FROM beneficiarios
@@ -56,6 +65,8 @@ export async function stats(req, res) {
     escuelasAtendidas,
     nuevosEsteMes,
     expedientesPendientes,
+    estadosRegistro,
+    coberturaDocumental,
     porGrado,
     porMunicipio,
     casosAbiertos,

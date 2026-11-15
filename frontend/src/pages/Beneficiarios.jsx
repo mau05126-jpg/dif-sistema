@@ -5,6 +5,7 @@ import AppLayout from '../components/AppLayout.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { canManage } from '../utils/roles.js';
 import { GRADOS } from '../data/escuelas.js';
+import { ESTADOS_REGISTRO, EstadoRegistroBadge, etiquetaEstado } from '../components/EstadoRegistro.jsx';
 
 const PAGE_SIZE = 10;
 
@@ -90,7 +91,8 @@ export default function Beneficiarios() {
   const [search, setSearch] = useState('');
   const [cctFilter, setCctFilter] = useState('all');
   const [gradoFilter, setGradoFilter] = useState('all');
-  const [estadoFilter, setEstadoFilter] = useState('all');
+  // ?registro=<estado> llega desde el panel de Estado de Registro del Inicio.
+  const [estadoFilter, setEstadoFilter] = useState(() => (ESTADOS_REGISTRO[searchParams.get('registro')] ? searchParams.get('registro') : 'all'));
   const [page, setPage] = useState(1);
 
   const [modalMode, setModalMode] = useState(null); // 'create' | 'edit' | null
@@ -163,8 +165,10 @@ export default function Beneficiarios() {
       const matchesQuery = palabras.every((p) => texto.includes(p));
       const matchesCct = cctFilter === 'all' || b.escuela_cct === cctFilter;
       const matchesGrado = gradoFilter === 'all' || b.grado === gradoFilter;
+      // "activo"/"inactivo" filtran por vigencia; los demás valores, por estado de registro.
       const matchesEstado =
-        estadoFilter === 'all' || (estadoFilter === 'activo' ? b.activo === 1 : b.activo === 0);
+        estadoFilter === 'all' ||
+        (estadoFilter === 'activo' ? b.activo === 1 : estadoFilter === 'inactivo' ? b.activo === 0 : b.estado_registro === estadoFilter);
       return matchesQuery && matchesCct && matchesGrado && matchesEstado;
     });
   }, [allRows, textoDeBusqueda, search, cctFilter, gradoFilter, estadoFilter]);
@@ -189,7 +193,11 @@ export default function Beneficiarios() {
     [activos]
   );
   const conCurp = activos.filter((r) => r.curp).length;
-  const expedientesCompletos = activos.filter((r) => r.escuela_cct && r.grado && r.tutor_nombre).length;
+  const porEstado = useMemo(() => {
+    const cuenta = { preregistro: 0, registro_completo: 0, documentacion_entregada: 0, baja: 0 };
+    for (const r of allRows) if (r.estado_registro in cuenta) cuenta[r.estado_registro] += 1;
+    return cuenta;
+  }, [allRows]);
   const bajas = allRows.filter((r) => r.activo === 0).length;
 
   async function handleDelete(row) {
@@ -240,7 +248,7 @@ export default function Beneficiarios() {
   function exportExcel() {
     downloadCsv(
       'padron-beneficiarios-dif.csv',
-      ['CURP', 'Nombre Completo', 'Escuela', 'CCT', 'Grado', 'Grupo', 'Tutor', 'Estado'],
+      ['CURP', 'Nombre Completo', 'Escuela', 'CCT', 'Grado', 'Grupo', 'Tutor', 'Estado', 'Estado de registro'],
       filteredRows.map((b) => [
         b.curp,
         fullName(b),
@@ -250,6 +258,7 @@ export default function Beneficiarios() {
         b.grupo,
         b.tutor_nombre,
         b.activo ? 'Activo' : 'Inactivo',
+        etiquetaEstado(b.estado_registro),
       ])
     );
   }
@@ -342,9 +351,9 @@ export default function Beneficiarios() {
             iconBg="bg-status-success/10"
           />
           <SparkCard
-            label="Expedientes Completos"
-            value={`${expedientesCompletos} / ${activos.length}`}
-            sub="CCT, grado y tutor capturados"
+            label="Documentación Entregada"
+            value={`${porEstado.documentacion_entregada} / ${activos.length}`}
+            sub={`Registro completo: ${porEstado.registro_completo} · Preregistro: ${porEstado.preregistro}`}
             subColor="text-status-warning"
             icon="fact_check"
             iconColor="text-tertiary"
@@ -497,6 +506,13 @@ export default function Beneficiarios() {
                   <option value="all">Todos los estados</option>
                   <option value="activo">Activo (Vigente)</option>
                   <option value="inactivo">Inactivo / Baja</option>
+                  <optgroup label="Estado de registro">
+                    {['preregistro', 'registro_completo', 'documentacion_entregada'].map((e) => (
+                      <option key={e} value={e}>
+                        {ESTADOS_REGISTRO[e].etiqueta} ({porEstado[e]})
+                      </option>
+                    ))}
+                  </optgroup>
                 </select>
                 <span className="material-symbols-outlined pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[20px] text-on-surface-variant">
                   expand_more
@@ -619,15 +635,7 @@ export default function Beneficiarios() {
                       </span>
                     </td>
                     <td className="whitespace-nowrap px-space-md py-3 text-center">
-                      {row.activo ? (
-                        <span className="inline-flex items-center rounded bg-secondary px-2.5 py-1 font-label-sm text-label-sm font-semibold text-pure-white shadow-xs">
-                          Activo
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center rounded bg-surface-container-high px-2.5 py-1 font-label-sm text-label-sm font-semibold text-on-surface-variant shadow-xs">
-                          Inactivo
-                        </span>
-                      )}
+                      <EstadoRegistroBadge estado={row.estado_registro} />
                     </td>
                     <td className="whitespace-nowrap px-space-md py-3 text-right">
                       <div className="inline-flex items-center gap-1">

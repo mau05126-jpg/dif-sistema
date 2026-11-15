@@ -2,6 +2,9 @@ import mysql from 'mysql2/promise';
 import bcrypt from 'bcryptjs';
 import { ES_PRODUCCION } from '../utils/config.js';
 import { cifrarBeneficiario, descifrar, estaCifrado } from '../utils/cifrado.js';
+import { ESTADOS, recalcularEstados, vigilarCicloEscolar } from '../services/estadoRegistro.js';
+
+const SQL_ESTADOS = ESTADOS.map((e) => `'${e}'`).join(', ');
 
 const {
   MYSQL_HOST = 'localhost',
@@ -236,6 +239,22 @@ async function migrarLlaveEscuela() {
 // DROP), así que los crea un administrador con root una sola vez:
 //   npm run db:auditoria   (raíz del repo; ejecuta backend/src/db/auditoriaInmutable.sql)
 // Sin los triggers la bitácora funciona, pero se avisa en cada arranque.
+// Estado de registro del beneficiario (services/estadoRegistro.js), idempotente: en
+// bases anteriores agrega la columna, su CHECK y su índice. Siempre recalcula todos
+// los estados al arrancar, porque dependen del ciclo escolar vigente.
+async function migrarEstadoRegistro() {
+  await asegurarColumna('beneficiarios', 'estado_registro', "VARCHAR(25) NOT NULL DEFAULT 'preregistro' AFTER activo");
+  if (!(await existe('restriccion', 'beneficiarios', 'chk_beneficiarios_estado'))) {
+    await pool.query(`ALTER TABLE beneficiarios ADD CONSTRAINT chk_beneficiarios_estado CHECK (estado_registro IN (${SQL_ESTADOS}))`);
+  }
+  if (!(await existe('indice', 'beneficiarios', 'idx_beneficiarios_estado'))) {
+    await pool.query('ALTER TABLE beneficiarios ADD INDEX idx_beneficiarios_estado (estado_registro)');
+  }
+  const cambiados = await recalcularEstados(pool);
+  if (cambiados) console.log(`[dif] Estados de registro recalculados: ${cambiados}`);
+  vigilarCicloEscolar(pool);
+}
+
 // dif_app no tiene el privilegio TRIGGER, así que information_schema.TRIGGERS le
 // sale vacío aunque los triggers existan. Si no los ve, los prueba: intenta un
 // UPDATE y un DELETE sobre la primera fila dentro de una transacción que siempre
@@ -397,8 +416,11 @@ try {
       tutor_curp VARCHAR(80),
       tutor_telefono VARCHAR(80),
       activo TINYINT(1) NOT NULL DEFAULT 1,
+      estado_registro VARCHAR(25) NOT NULL DEFAULT 'preregistro',
       creado_en DATETIME DEFAULT CURRENT_TIMESTAMP,
       actualizado_en DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      CONSTRAINT chk_beneficiarios_estado CHECK (estado_registro IN (${SQL_ESTADOS})),
+      INDEX idx_beneficiarios_estado (estado_registro),
       UNIQUE KEY uq_beneficiarios_curp_hash (curp_hash),
       INDEX idx_beneficiarios_curp_base (curp_base_hash),
       INDEX idx_beneficiarios_activo (activo),
@@ -565,6 +587,7 @@ try {
 
   await migrarCifradoBeneficiarios();
   await migrarLlaveEscuela();
+  await migrarEstadoRegistro();
   await revisarAuditoriaInmutable();
 
   await seedAdmin();

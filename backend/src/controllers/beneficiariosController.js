@@ -2,6 +2,7 @@ import pool from '../db/database.js';
 import { cifrarBeneficiario, descifrarBeneficiario, hashBusqueda } from '../utils/cifrado.js';
 import { CURP_RE, curpDigitoValido } from '../services/extraccionRegistro.js';
 import { actorDe, diferencias, enTransaccion, referenciaBeneficiario, registrarAuditoria } from '../services/auditoria.js';
+import { ESTADOS, actualizarEstado, conEstado, faltantesRegistro } from '../services/estadoRegistro.js';
 
 // La CURP y los datos del tutor se guardan cifrados (utils/cifrado.js): se cifran
 // al escribir y se descifran al responder. Toda alta, edición o baja queda en la
@@ -43,11 +44,13 @@ function erroresDeMysql(err, res) {
 }
 
 export async function list(req, res) {
-  const { q, estado } = req.query;
+  const { q, estado, registro } = req.query;
   // Default stays activo-only (existing behavior for other consumers);
   // the Beneficiarios screen passes estado=all so it can filter Activo/
   // Inactivo client-side without an extra round trip.
-  const activoClause = estado === 'inactivo' ? 'activo = 0' : estado === 'all' ? '1 = 1' : 'activo = 1';
+  let activoClause = estado === 'inactivo' ? 'activo = 0' : estado === 'all' ? '1 = 1' : 'activo = 1';
+  // ?registro=preregistro|registro_completo|documentacion_entregada|baja (services/estadoRegistro.js).
+  if (ESTADOS.includes(registro)) activoClause += ` AND estado_registro = ${pool.escape(registro)}`;
   let rows;
 
   if (q) {
@@ -78,7 +81,9 @@ export async function list(req, res) {
 export async function get(req, res) {
   const [rows] = await pool.query('SELECT * FROM beneficiarios WHERE id = ?', [req.params.id]);
   if (!rows[0]) return res.status(404).json({ error: 'Beneficiario no encontrado' });
-  res.json(descifrarBeneficiario(rows[0]));
+  const beneficiario = descifrarBeneficiario(rows[0]);
+  // Datos del Formato de Pre-registro y Registro que aún faltan para el registro completo.
+  res.json({ ...beneficiario, faltantes_registro: faltantesRegistro(beneficiario) });
 }
 
 export async function create(req, res) {
@@ -103,11 +108,12 @@ export async function create(req, res) {
         `INSERT INTO beneficiarios (${columnas.join(', ')}) VALUES (${columnas.map(() => '?').join(', ')})`,
         columnas.map((c) => fila[c])
       );
+      const estado = await actualizarEstado(conn, result.insertId);
       await registrarAuditoria(conn, actorDe(req), {
         accion: 'ALTA',
         tabla: 'beneficiarios',
         registroId: result.insertId,
-        detalles: { referencia: referenciaBeneficiario(datos), origen: 'formulario', cambios: diferencias({}, datos, COLUMNAS) },
+        detalles: { referencia: referenciaBeneficiario(datos), origen: 'formulario', cambios: conEstado(diferencias({}, datos, COLUMNAS), estado) },
       });
       return result.insertId;
     });
@@ -142,11 +148,12 @@ export async function update(req, res) {
           `UPDATE beneficiarios SET ${columnas.map((c) => `${c} = ?`).join(', ')}, actualizado_en = NOW() WHERE id = ?`,
           [...columnas.map((c) => nuevos[c]), fila.id]
         );
+        const estado = await actualizarEstado(conn, fila.id, fila.estado_registro);
         await registrarAuditoria(conn, actorDe(req), {
           accion: 'EDICION',
           tabla: 'beneficiarios',
           registroId: fila.id,
-          detalles: { referencia: referenciaBeneficiario({ ...anterior, ...datos }), origen: 'formulario', cambios },
+          detalles: { referencia: referenciaBeneficiario({ ...anterior, ...datos }), origen: 'formulario', cambios: conEstado(cambios, estado) },
         });
       }
       return { status: 200 };
@@ -165,17 +172,18 @@ export async function update(req, res) {
 export async function remove(req, res) {
   const encontrado = await enTransaccion(pool, async (conn) => {
     const [[fila]] = await conn.query(
-      'SELECT id, nombre, apellido_paterno, apellido_materno, activo FROM beneficiarios WHERE id = ? FOR UPDATE',
+      'SELECT id, nombre, apellido_paterno, apellido_materno, activo, estado_registro FROM beneficiarios WHERE id = ? FOR UPDATE',
       [req.params.id]
     );
     if (!fila) return false;
     if (fila.activo === 1) {
       await conn.query('UPDATE beneficiarios SET activo = 0, actualizado_en = NOW() WHERE id = ?', [fila.id]);
+      const estado = await actualizarEstado(conn, fila.id, fila.estado_registro);
       await registrarAuditoria(conn, actorDe(req), {
         accion: 'BAJA',
         tabla: 'beneficiarios',
         registroId: fila.id,
-        detalles: { referencia: referenciaBeneficiario(fila), cambios: { activo: { antes: '1', despues: '0' } } },
+        detalles: { referencia: referenciaBeneficiario(fila), cambios: conEstado({ activo: { antes: '1', despues: '0' } }, estado) },
       });
     }
     return true;

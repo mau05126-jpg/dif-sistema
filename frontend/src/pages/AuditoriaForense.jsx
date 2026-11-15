@@ -18,6 +18,15 @@ const ACCIONES = {
   CARGA: { etiqueta: 'Carga', badge: 'bg-surface-container-highest text-on-surface', dot: 'bg-on-surface-variant' },
 };
 
+// Estados de registro del beneficiario en la bitácora (services/estadoRegistro.js).
+const ETIQUETA_ESTADO = {
+  preregistro: 'Preregistro',
+  registro_completo: 'Registro completo',
+  documentacion_entregada: 'Documentación entregada',
+  baja: 'Baja',
+};
+const valorCampo = (campo, v) => (campo === 'estado_registro' && v ? ETIQUETA_ESTADO[v] || v : v);
+
 const TABLAS = { beneficiarios: 'Beneficiarios', documentos: 'Documentos', escuelas: 'Escuelas', usuarios: 'Usuarios' };
 const ROLES = { admin: 'Administrador', operador: 'Operador', consultor: 'Consultor' };
 const ORIGENES = {
@@ -43,6 +52,7 @@ const ETIQUETA_CAMPO = {
   estado_civil: 'Estado civil', nivel_socioeconomico: 'Nivel socioeconómico', notas: 'Notas',
   cct: 'CCT', localidad: 'Localidad', nivel: 'Nivel', turno: 'Turno', sostenimiento: 'Sostenimiento', marginacion: 'Marginación',
   cargo: 'Cargo', email: 'Correo', rol: 'Rol',
+  estado_registro: 'Estado de registro',
 };
 
 function fechaHora(valor) {
@@ -521,6 +531,8 @@ const DETALLES_VISIBLES = {
   omitidas: 'Filas omitidas',
   sinPlantelEnCatalogo: 'Sin plantel en catálogo',
   correccionesOperador: 'Corregidos por el operador',
+  estado_beneficiario: 'Estado de registro del alumno',
+  estadosRecalculados: 'Estados de registro recalculados',
 };
 
 function DiffModal({ event, onClose, onNotice }) {
@@ -543,7 +555,13 @@ function DiffModal({ event, onClose, onNotice }) {
     .filter(([clave]) => event.detalles?.[clave] !== undefined && event.detalles?.[clave] !== null && event.detalles?.[clave] !== '')
     .map(([clave, etiqueta]) => {
       const v = event.detalles[clave];
-      const texto = Array.isArray(v) ? v.join(', ') || '—' : clave === 'origen' ? ORIGENES[v] || v : String(v);
+      const texto = Array.isArray(v)
+        ? v.join(', ') || '—'
+        : clave === 'origen'
+          ? ORIGENES[v] || v
+          : v && typeof v === 'object' && 'despues' in v
+            ? `${ETIQUETA_ESTADO[v.antes] || v.antes || '(sin estado)'} → ${ETIQUETA_ESTADO[v.despues] || v.despues}`
+            : String(v);
       return [etiqueta, texto];
     });
 
@@ -622,8 +640,8 @@ function DiffModal({ event, onClose, onNotice }) {
                             <span>{ETIQUETA_CAMPO[campo] || campo}</span>
                           </div>
                         </td>
-                        <td className="bg-error-container/30 px-space-md py-space-sm font-medium text-status-danger">{d.antes ?? '(vacío)'}</td>
-                        <td className="bg-status-success/10 px-space-md py-space-sm font-medium text-status-success">{d.despues ?? '(vacío)'}</td>
+                        <td className="bg-error-container/30 px-space-md py-space-sm font-medium text-status-danger">{valorCampo(campo, d.antes) ?? '(vacío)'}</td>
+                        <td className="bg-status-success/10 px-space-md py-space-sm font-medium text-status-success">{valorCampo(campo, d.despues) ?? '(vacío)'}</td>
                       </tr>
                     ))}
                   </tbody>

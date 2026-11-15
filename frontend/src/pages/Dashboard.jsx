@@ -3,6 +3,14 @@ import { Link } from 'react-router-dom';
 import client from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import AppLayout from '../components/AppLayout.jsx';
+import { ESTADOS_REGISTRO } from '../components/EstadoRegistro.jsx';
+
+// Color de la barra de cada etapa (mismo tono que su distintivo en EstadoRegistro.jsx).
+const BARRA_ESTADO = {
+  preregistro: 'bg-tertiary-fixed-dim',
+  registro_completo: 'bg-secondary',
+  documentacion_entregada: 'bg-status-success',
+};
 
 const ZONE_PALETTE = ['#8C1642', '#b51663', '#D9BFA0', '#eae7e7', '#634214', '#0D5E8A'];
 
@@ -77,6 +85,8 @@ export default function Dashboard() {
       ['Escuelas Atendidas', stats.escuelasAtendidas],
       ['Nuevos este mes', stats.nuevosEsteMes],
       ['Expedientes Pendientes', stats.expedientesPendientes],
+      ...Object.keys(BARRA_ESTADO).map((e) => [`Estado: ${ESTADOS_REGISTRO[e].etiqueta}`, stats.estadosRegistro?.[e] ?? 0]),
+      ['Cobertura documental (%)', stats.coberturaDocumental ?? 0],
       [],
       ['Grado', 'Beneficiarios'],
       ...stats.porGrado.map((g) => [g.grado, g.n]),
@@ -197,6 +207,64 @@ export default function Dashboard() {
                 footColor="text-status-danger"
               />
             </div>
+
+            {/* Estado de registro y cobertura documental del ciclo vigente */}
+            {stats.estadosRegistro && (
+              <div className="flex flex-col gap-space-md rounded bg-pure-white p-space-lg shadow-sm">
+                <div className="flex flex-wrap items-start justify-between gap-space-md">
+                  <div className="flex flex-col">
+                    <div className="flex items-center gap-2">
+                      <span className="h-2.5 w-2.5 rounded-full bg-status-success" />
+                      <h2 className="font-headline-sm text-headline-sm text-on-surface">Estado de Registro del Padrón</h2>
+                    </div>
+                    <p className="mt-0.5 font-body-sm text-body-sm text-on-surface-variant">
+                      Avance de los alumnos activos: preregistro → registro completo → documentación entregada
+                    </p>
+                  </div>
+                  <div className="flex flex-col items-end">
+                    <span className="font-label-sm text-label-sm uppercase text-on-surface-variant">Cobertura documental</span>
+                    <span className="font-data-mono-lg text-data-mono-lg font-bold text-status-success">
+                      {Number(stats.coberturaDocumental || 0).toLocaleString('es-MX', { maximumFractionDigits: 2 })}%
+                    </span>
+                    <span className="font-body-sm text-[11px] text-on-surface-variant">con Expediente Integral del ciclo</span>
+                  </div>
+                </div>
+                <ul className="flex flex-col gap-space-sm">
+                  {Object.keys(BARRA_ESTADO).map((e) => {
+                    const n = stats.estadosRegistro[e] || 0;
+                    const pct = stats.totalBeneficiarios ? (n / stats.totalBeneficiarios) * 100 : 0;
+                    return (
+                      <li key={e} className="grid grid-cols-[minmax(0,11rem)_1fr_auto] items-center gap-space-sm">
+                        <Link
+                          to={`/beneficiarios?registro=${e}`}
+                          className="truncate font-label-md text-label-md text-on-surface hover:text-primary hover:underline"
+                        >
+                          {ESTADOS_REGISTRO[e].etiqueta}
+                        </Link>
+                        <div
+                          className="h-3 w-full overflow-hidden rounded-full bg-surface-container"
+                          role="meter"
+                          aria-label={ESTADOS_REGISTRO[e].etiqueta}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-valuenow={Math.round(pct * 10) / 10}
+                        >
+                          {/* Mínimo visible de 2 px para que un valor pequeño no desaparezca. */}
+                          <div className={`h-full rounded-full ${BARRA_ESTADO[e]}`} style={{ width: n ? `max(2px, ${pct}%)` : 0 }} />
+                        </div>
+                        <span className="whitespace-nowrap text-right font-data-mono-sm text-data-mono-sm text-on-surface">
+                          {n.toLocaleString('es-MX')} <span className="text-on-surface-variant">({pct.toFixed(1)}%)</span>
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <p className="font-body-sm text-[12px] text-on-surface-variant">
+                  Bajas registradas: {(stats.estadosRegistro.baja || 0).toLocaleString('es-MX')}. El estado se calcula solo con los datos
+                  del Formato DIFEM y el expediente archivado.
+                </p>
+              </div>
+            )}
 
             {/* Gráficos */}
             <div className="grid grid-cols-1 items-stretch gap-space-lg lg:grid-cols-12">

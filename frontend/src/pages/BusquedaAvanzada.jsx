@@ -2,6 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import client from '../api/client.js';
 import AppLayout from '../components/AppLayout.jsx';
+import { ESTADOS_REGISTRO, EstadoRegistroBadge, etiquetaEstado } from '../components/EstadoRegistro.jsx';
+
+// Etapas del trámite que se pueden filtrar (la baja se filtra con "Estatus en el Padrón").
+const ETAPAS_REGISTRO = ['preregistro', 'registro_completo', 'documentacion_entregada'];
 
 // Búsqueda Avanzada sobre el padrón REAL: GET /api/beneficiarios/busqueda (filtros,
 // paginación y resumen calculados en el servidor sobre beneficiarios + escuelas +
@@ -30,6 +34,7 @@ const FILTROS_INICIALES = {
   turno: '',
   grados: [],
   estatus: 'activo',
+  registro: [],
   ciclo: '',
   expediente: 'todos',
   somatometria: false,
@@ -82,6 +87,7 @@ function aParametros(f, extra = {}) {
   const p = { estatus: f.estatus, expediente: f.expediente, ...extra };
   for (const k of ['q', 'cct', 'localidad', 'nivel', 'turno', 'ciclo']) if (String(f[k] || '').trim()) p[k] = String(f[k]).trim();
   if (f.grados.length) p.grados = f.grados.join(',');
+  if (f.registro.length) p.registro = f.registro.join(',');
   if (f.somatometria) {
     for (const k of ['pesoMin', 'pesoMax', 'tallaMin', 'tallaMax']) if (f[k] !== null) p[k] = f[k];
   }
@@ -203,6 +209,7 @@ export default function BusquedaAvanzada() {
     if (f.turno) list.push({ label: 'Turno', value: f.turno });
     if (f.grados.length) list.push({ label: 'Grados', value: [...f.grados].sort().map((g) => `${g}°`).join(', ') });
     if (f.estatus !== 'activo') list.push({ label: 'Estatus', value: f.estatus === 'todos' ? 'Todos' : 'Inactivo' });
+    if (f.registro.length) list.push({ label: 'Estado de registro', value: f.registro.map(etiquetaEstado).join(', ') });
     if (f.expediente !== 'todos') list.push({ label: 'Expediente', value: `${f.expediente === 'con' ? 'Con expediente' : 'Pendiente'} (${cicloConsultado})` });
     else if (f.ciclo && f.ciclo !== opciones?.cicloActual) list.push({ label: 'Ciclo', value: f.ciclo });
     if (f.somatometria) {
@@ -236,10 +243,11 @@ export default function BusquedaAvanzada() {
       classifyImc(imc).label,
       b.expediente_id ? `Con expediente (${b.expediente_fecha?.slice(0, 10)})` : 'Pendiente',
       b.activo ? 'Activo' : 'Inactivo',
+      etiquetaEstado(b.estado_registro),
     ];
   }
   const ENCABEZADOS = ['CURP', 'Nombre', 'Escuela', 'CCT', 'Nivel', 'Turno', 'Localidad', 'Grado', 'Grupo', 'Peso (kg)', 'Talla (cm)', 'IMC',
-    'Estatus Nutricional', `Expediente ${cicloConsultado}`, 'Estatus Registro'];
+    'Estatus Nutricional', `Expediente ${cicloConsultado}`, 'Estatus Registro', 'Estado de registro (ciclo vigente)'];
 
   async function exportar(conResumen) {
     if (exportando) return;
@@ -261,6 +269,11 @@ export default function BusquedaAvanzada() {
             ['Normopeso (de los medidos)', `${pct(r.normal, r.conSomatometria).toFixed(1)}%`, r.normal],
             ['Sobrepeso (de los medidos)', `${pct(r.sobrepeso, r.conSomatometria).toFixed(1)}%`, r.sobrepeso],
             ['Riesgo bajo peso (de los medidos)', `${pct(r.bajo, r.conSomatometria).toFixed(1)}%`, r.bajo],
+            ...Object.keys(ESTADOS_REGISTRO).map((e) => [
+              `Estado: ${ESTADOS_REGISTRO[e].etiqueta}`,
+              `${pct(r.estados?.[e] || 0, todo.total).toFixed(1)}%`,
+              r.estados?.[e] || 0,
+            ]),
             [],
           ]
         : [];
@@ -480,6 +493,35 @@ export default function BusquedaAvanzada() {
 
               <div className="my-1 h-[1px] w-full bg-border-subtle md:hidden min-[1360px]:block" />
 
+              {/* Estado de registro (services/estadoRegistro.js: siempre del ciclo vigente) */}
+              <fieldset className="flex flex-col gap-space-xs">
+                <legend className="flex items-center gap-1 font-label-md text-label-md text-primary">
+                  <span className="material-symbols-outlined text-[16px]">timeline</span>
+                  Estado de Registro
+                </legend>
+                <div className="mt-1 flex flex-col gap-1">
+                  {ETAPAS_REGISTRO.map((e) => (
+                    <label
+                      key={e}
+                      title={ESTADOS_REGISTRO[e].descripcion}
+                      className={`flex cursor-pointer items-center gap-1.5 font-body-sm text-body-sm ${filtros.registro.includes(e) ? 'text-on-surface' : 'text-on-surface-variant'}`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={filtros.registro.includes(e)}
+                        onChange={() =>
+                          set('registro', filtros.registro.includes(e) ? filtros.registro.filter((x) => x !== e) : [...filtros.registro, e])
+                        }
+                        className="h-4 w-4 cursor-pointer accent-primary"
+                      />
+                      <span>{ESTADOS_REGISTRO[e].etiqueta}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+
+              <div className="my-1 h-[1px] w-full bg-border-subtle md:hidden min-[1360px]:block" />
+
               {/* Ciclo y expediente */}
               <div className="flex flex-col gap-space-xs">
                 <span className="flex items-center gap-1 font-label-md text-label-md text-primary">
@@ -689,10 +731,12 @@ export default function BusquedaAvanzada() {
                             <div className="flex flex-col">
                               <span className="font-semibold text-on-surface">{apellidosNombre(b)}</span>
                               <span className="font-data-mono-md text-data-mono-md font-semibold text-primary">{b.curp || '—'}</span>
-                              <span className="font-data-mono-sm text-data-mono-sm text-on-surface-variant">
-                                {b.activo ? 'Activo' : 'Inactivo'}
-                                {b.tutor_nombre ? ` · Tutor: ${b.tutor_nombre}` : ''}
+                              <span className="mt-0.5">
+                                <EstadoRegistroBadge estado={b.estado_registro} className="!px-1.5 !py-0.5 !text-[11px]" />
                               </span>
+                              {b.tutor_nombre && (
+                                <span className="font-data-mono-sm text-data-mono-sm text-on-surface-variant">Tutor: {b.tutor_nombre}</span>
+                              )}
                             </div>
                           </td>
                           <td className="px-3 py-3.5">

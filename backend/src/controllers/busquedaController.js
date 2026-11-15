@@ -2,6 +2,7 @@ import pool from '../db/database.js';
 import { descifrarBeneficiario, hashBusqueda } from '../utils/cifrado.js';
 import { CATEGORIAS_HISTORICAS, DOCUMENTOS_PADRON } from '../catalogos/tiposDocumento.js';
 import { cicloEscolarDe } from '../utils/cicloEscolar.js';
+import { ESTADOS } from '../services/estadoRegistro.js';
 
 // GET /api/beneficiarios/busqueda — Búsqueda Avanzada sobre el padrón REAL
 // (beneficiarios + escuelas + documentos). Todos los filtros son opcionales:
@@ -15,6 +16,9 @@ import { cicloEscolarDe } from '../utils/cicloEscolar.js';
 //   estatus      activo (por omisión) | inactivo | todos
 //   ciclo        AAAA-AAAA (por omisión el vigente): ciclo del expediente consultado
 //   expediente   todos (por omisión) | con | sin  — Expediente Integral activo en `ciclo`
+//   registro     lista separada por comas de estados de registro (preregistro,
+//                registro_completo, documentacion_entregada, baja); el estado es
+//                siempre el del ciclo vigente (services/estadoRegistro.js)
 //   pesoMin/pesoMax/tallaMin/tallaMax  solo si se envían: exigen somatometría registrada
 //   page, pageSize (máx. 100; pageSize=todos devuelve todo, para exportar)
 // Responde { total, page, pageSize, ciclo, filas, resumen }. El resumen (IMC y
@@ -73,6 +77,12 @@ export async function buscar(req, res) {
     }
   }
 
+  const estados = String(p.registro || '').split(',').map((e) => e.trim()).filter((e) => ESTADOS.includes(e));
+  if (estados.length) {
+    where.push('b.estado_registro IN (?)');
+    params.push(estados);
+  }
+
   if (p.expediente === 'con') where.push('d.id IS NOT NULL');
   if (p.expediente === 'sin') where.push('d.id IS NULL');
 
@@ -100,13 +110,14 @@ export async function buscar(req, res) {
             SUM(${CON_SOMATOMETRIA}) AS conSomatometria,
             SUM(${CON_SOMATOMETRIA} AND ${IMC} < 15) AS bajo,
             SUM(${CON_SOMATOMETRIA} AND ${IMC} >= 15 AND ${IMC} < 20) AS normal,
-            SUM(${CON_SOMATOMETRIA} AND ${IMC} >= 20) AS sobrepeso
+            SUM(${CON_SOMATOMETRIA} AND ${IMC} >= 20) AS sobrepeso,
+            ${ESTADOS.map((e) => `SUM(b.estado_registro = '${e}') AS ${e}`).join(', ')}
        ${desde}`,
     paramsDesde
     ),
     pool.query(
     `SELECT b.id, b.curp, b.nombre, b.apellido_paterno, b.apellido_materno, b.fecha_nacimiento, b.genero,
-            b.grado, b.grupo, b.peso, b.talla, b.tutor_nombre, b.activo, b.escuela_cct,
+            b.grado, b.grupo, b.peso, b.talla, b.tutor_nombre, b.activo, b.estado_registro, b.escuela_cct,
             COALESCE(e.nombre, b.escuela_nombre) AS escuela_nombre, e.nivel, e.turno, e.localidad,
             IF(${CON_SOMATOMETRIA}, ROUND(${IMC}, 1), NULL) AS imc,
             d.id AS expediente_id, d.creado_en AS expediente_fecha
@@ -130,6 +141,7 @@ export async function buscar(req, res) {
       bajo: n(resumen.bajo),
       normal: n(resumen.normal),
       sobrepeso: n(resumen.sobrepeso),
+      estados: Object.fromEntries(ESTADOS.map((e) => [e, n(resumen[e])])),
     },
   });
 }

@@ -15,6 +15,14 @@ import { CATEGORIAS_BENEFICIARIO, CATEGORIAS_ESCUELA, catalogoPublico } from '..
 import { cicloEscolarDe, ciclosHistoricos, validarCiclo } from '../utils/cicloEscolar.js';
 import { descifrar } from '../utils/cifrado.js';
 import { actorDe, enTransaccion, registrarAuditoria } from '../services/auditoria.js';
+import { actualizarEstado } from '../services/estadoRegistro.js';
+
+// Estado de registro vigente del alumno, bloqueado hasta el fin de la transacción.
+async function estadoPrevio(conn, beneficiarioId) {
+  if (!beneficiarioId) return null;
+  const [[fila]] = await conn.query('SELECT estado_registro FROM beneficiarios WHERE id = ? FOR UPDATE', [beneficiarioId]);
+  return fila?.estado_registro ?? null;
+}
 
 // Una misma tabla `documentos` para dos dueños:
 //  - Beneficiario: expediente personal, UN documento vigente por categoría
@@ -86,6 +94,8 @@ async function registrar({ dueno, valor, categoria, descripcion, cicloEscolar, e
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
+    const alumno = dueno === 'beneficiario_id' ? valor : null;
+    const estadoAntes = await estadoPrevio(conn, alumno);
     if (reemplazar) {
       await conn.query(
         `UPDATE documentos SET activo = 0 WHERE ${dueno} = ? AND categoria = ? AND ciclo_escolar = ? AND activo = 1`,
@@ -103,6 +113,8 @@ async function registrar({ dueno, valor, categoria, descripcion, cicloEscolar, e
       `INSERT INTO documentos (${columnas.join(', ')}) VALUES (${columnas.map(() => '?').join(', ')})`,
       valores
     );
+    // El Expediente Integral del ciclo vigente puede llevar al alumno a "documentación entregada".
+    const estado = alumno ? await actualizarEstado(conn, alumno, estadoAntes) : null;
     await registrarAuditoria(conn, actor, {
       accion: 'ALTA',
       tabla: 'documentos',
@@ -114,6 +126,7 @@ async function registrar({ dueno, valor, categoria, descripcion, cicloEscolar, e
         ciclo_escolar: cicloEscolar,
         sha256: guardado.sha256,
         reemplazo: Boolean(reemplazar),
+        ...(estado ? { estado_beneficiario: estado } : {}),
       },
     });
     await conn.commit();
@@ -277,7 +290,10 @@ export async function eliminar(req, res) {
       [req.params.id]
     );
     if (!doc) return false;
+    const estadoAntes = await estadoPrevio(conn, doc.beneficiario_id);
     await conn.query('UPDATE documentos SET activo = 0 WHERE id = ?', [doc.id]);
+    // Retirar el expediente del ciclo vigente regresa al alumno a "registro completo".
+    const estado = doc.beneficiario_id ? await actualizarEstado(conn, doc.beneficiario_id, estadoAntes) : null;
     await registrarAuditoria(conn, actorDe(req), {
       accion: 'ELIMINACION',
       tabla: 'documentos',
@@ -290,6 +306,7 @@ export async function eliminar(req, res) {
         ciclo_escolar: doc.ciclo_escolar,
         sha256: doc.sha256,
         cambios: { activo: { antes: '1', despues: '0' } },
+        ...(estado ? { estado_beneficiario: estado } : {}),
       },
     });
     return true;
