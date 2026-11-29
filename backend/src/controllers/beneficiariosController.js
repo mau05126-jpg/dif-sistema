@@ -1,6 +1,6 @@
 import pool from '../db/database.js';
 import { cifrarBeneficiario, descifrarBeneficiario, hashBusqueda } from '../utils/cifrado.js';
-import { CURP_RE, curpDigitoValido } from '../services/extraccionRegistro.js';
+import { CURP_RE, curpDigitoValido, validarFicha } from '../services/extraccionRegistro.js';
 import { actorDe, diferencias, enTransaccion, referenciaBeneficiario, registrarAuditoria } from '../services/auditoria.js';
 import { ESTADOS, actualizarEstado, conEstado, faltantesRegistro } from '../services/estadoRegistro.js';
 
@@ -30,6 +30,42 @@ function validarCurps(datos, anterior = {}) {
   }
   if (datos.curp && datos.tutor_curp && datos.curp === datos.tutor_curp) errores.push('tutor_curp: no puede ser igual a la del alumno');
   return errores;
+}
+
+// Fecha AAAA-MM-DD que existe en el calendario (Date.parse acepta 2020-02-31),
+// no futura y no anterior a 1900.
+function fechaValida(valor) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(valor);
+  if (!m) return false;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3] && +m[1] >= 1900 && d <= new Date();
+}
+
+const LARGO_COLUMNA = { telefono: 20, estado_civil: 50, nivel_socioeconomico: 50, municipio: 255, escuela_nombre: 255, direccion: 255, notas: 5000 };
+// Valores del padrón DIFEM (Masculino/Femenino), del formulario y de la CURP (H/M/X).
+const GENEROS = new Set(['masculino', 'femenino', 'otro', 'h', 'm', 'x']);
+
+// Mismas reglas que la ficha del Formato DIFEM (validarFicha: rangos de peso y talla,
+// grado, teléfono del tutor, municipio, CCT) más fecha y largo de columnas. Solo se
+// revisan los campos que cambian, como la CURP. Normaliza en `datos` los valores
+// que la ficha convierte (talla en metros → cm, municipio oficial, teléfono).
+function validarDatos(datos, anterior = {}) {
+  const cambian = Object.fromEntries(
+    Object.entries(datos).filter(([c, v]) => v !== null && v !== undefined && String(v) !== String(anterior[c] ?? ''))
+  );
+  const { curp, tutor_curp, ...resto } = cambian;
+  const { ficha, errores } = validarFicha(resto, { requeridos: [] });
+  for (const c of ['peso', 'talla', 'grado', 'tutor_telefono', 'municipio']) if (c in resto && c in ficha) datos[c] = ficha[c];
+  if (cambian.fecha_nacimiento && !fechaValida(cambian.fecha_nacimiento)) {
+    errores.push('fecha_nacimiento: use una fecha válida AAAA-MM-DD, no futura');
+  }
+  if (cambian.genero && !GENEROS.has(String(cambian.genero).toLowerCase())) {
+    errores.push('genero: use Masculino, Femenino u Otro');
+  }
+  for (const [c, max] of Object.entries(LARGO_COLUMNA)) {
+    if (cambian[c] && String(cambian[c]).length > max) errores.push(`${c}: máximo ${max} caracteres`);
+  }
+  return [...new Set(errores.filter((e) => !/^fecha_nacimiento: fecha inválida/.test(e)))];
 }
 
 const texto = (v) => (v === undefined || v === null || String(v).trim() === '' ? null : String(v).trim());
@@ -89,15 +125,14 @@ export async function get(req, res) {
 export async function create(req, res) {
   const b = req.body || {};
 
-  if (!b.nombre || !b.apellido_paterno) {
-    return res.status(400).json({ error: 'Nombre y apellido paterno son requeridos' });
-  }
+  const faltan = ['nombre', 'apellido_paterno'].filter((c) => !texto(b[c])).map((c) => `${c}: requerido`);
+  if (faltan.length) return res.status(422).json({ error: 'Nombre y apellido paterno son requeridos', errores: faltan });
 
   const datos = Object.fromEntries(COLUMNAS.map((c) => [c, texto(b[c])]));
   datos.curp = mayusculas(b.curp);
   datos.tutor_curp = mayusculas(b.tutor_curp);
   datos.escuela_cct = mayusculas(b.escuela_cct);
-  const errores = validarCurps(datos);
+  const errores = [...validarCurps(datos), ...validarDatos(datos)];
   if (errores.length) return res.status(422).json({ error: errores[0].replace(/^\w+: /, ''), errores });
 
   try {
@@ -136,7 +171,11 @@ export async function update(req, res) {
       const datos = {};
       for (const c of COLUMNAS) if (c in b) datos[c] = texto(b[c]);
       for (const c of ['curp', 'tutor_curp', 'escuela_cct']) if (c in datos) datos[c] = mayusculas(datos[c]);
-      const errores = validarCurps({ ...anterior, ...datos }, anterior);
+      const errores = [
+        ...['nombre', 'apellido_paterno'].filter((c) => c in datos && !datos[c]).map((c) => `${c}: requerido`),
+        ...validarCurps({ ...anterior, ...datos }, anterior),
+        ...validarDatos(datos, anterior),
+      ];
       if (errores.length) return { status: 422, errores };
 
       const cambios = diferencias(anterior, datos, COLUMNAS);

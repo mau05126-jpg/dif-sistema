@@ -12,6 +12,9 @@ services:
       MYSQL_DATABASE: dif_sistema
       MYSQL_USER: dif_app
       MYSQL_PASSWORD: ${MYSQL_APP_PASSWORD:?Defina MYSQL_APP_PASSWORD en .env}
+    # Hora local del DIF (UTC-6) también para conexiones administrativas (root, respaldos).
+    # La app la fija además en cada conexión (backend/src/db/database.js).
+    command: ['--default-time-zone=-06:00']
     # Solo en la interfaz local: 3306 no queda expuesto a la red ni a internet.
     ports:
       - '127.0.0.1:3306:3306'

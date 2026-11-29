@@ -1,4 +1,21 @@
 import pool from '../db/database.js';
+import { fechaLocal } from '../services/auditoria.js';
+
+// Catalogs offered by CasoForm/Casos; anything else is rejected with 422.
+export const ESTADOS_CASO = ['abierto', 'en_proceso', 'cerrado'];
+export const PRIORIDADES_CASO = ['baja', 'media', 'alta'];
+export const TIPOS_APOYO = ['alimentario', 'medico', 'psicologico', 'legal', 'economico', 'educativo', 'otro'];
+
+function erroresCatalogo(c) {
+  const errores = [];
+  for (const [campo, catalogo] of [['estado', ESTADOS_CASO], ['prioridad', PRIORIDADES_CASO], ['tipo_apoyo', TIPOS_APOYO]]) {
+    if (c[campo] !== undefined && c[campo] !== null && !catalogo.includes(c[campo])) {
+      errores.push(`${campo}: debe ser ${catalogo.join(', ')}`);
+    }
+  }
+  return errores;
+}
+const errorValidacion = (res, errores) => res.status(422).json({ error: errores[0].replace(/^\w+: /, ''), errores });
 
 export async function list(req, res) {
   const { estado, beneficiario_id } = req.query;
@@ -50,6 +67,9 @@ export async function create(req, res) {
     return res.status(400).json({ error: 'beneficiario_id y tipo_apoyo son requeridos' });
   }
 
+  const errores = erroresCatalogo(c);
+  if (errores.length) return errorValidacion(res, errores);
+
   const [beneficiarioRows] = await pool.query('SELECT id FROM beneficiarios WHERE id = ?', [c.beneficiario_id]);
   if (!beneficiarioRows[0]) return res.status(404).json({ error: 'Beneficiario no encontrado' });
 
@@ -76,11 +96,13 @@ export async function update(req, res) {
   if (!existing) return res.status(404).json({ error: 'Caso no encontrado' });
 
   const c = req.body || {};
+  const errores = erroresCatalogo(c);
+  if (errores.length) return errorValidacion(res, errores);
   const nuevoEstado = c.estado ?? existing.estado;
 
   let fechaCierre = existing.fecha_cierre;
   if (nuevoEstado === 'cerrado' && !existing.fecha_cierre) {
-    fechaCierre = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    fechaCierre = fechaLocal();
   } else if (nuevoEstado !== 'cerrado') {
     fechaCierre = null;
   }

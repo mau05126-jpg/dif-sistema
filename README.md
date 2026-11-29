@@ -48,8 +48,7 @@ La app queda en `http://localhost:5173` (el frontend hace proxy de `/api` hacia 
 
 Al iniciar por primera vez, el backend crea automáticamente un usuario administrador:
 
-- **Correo:** `admin@dif.local`
-- **Contraseña:** `admin123`
+- **Correo y contraseña:** los de `ADMIN_EMAIL` / `ADMIN_PASSWORD` en `backend/.env`. Si se dejan vacíos en local, se usa la cuenta de demostración definida en `backend/src/db/cuentasDemo.js` (junto con las de Operador y Consultor, que solo se siembran fuera de producción).
 
 Cámbialos editando `backend/.env` (`ADMIN_EMAIL` / `ADMIN_PASSWORD`) **antes** del primer arranque (la siembra solo ocurre si la tabla `usuarios` está vacía), y define un `JWT_SECRET` propio antes de usar esto en producción.
 

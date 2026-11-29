@@ -2,7 +2,7 @@
 // módulo de escuelas (alta, consulta, edición y eliminación protegida).
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { API, api, cerrarDb, contarActivos, db, limpiarDatosDePrueba, plantel, token } from './helpers.mjs';
+import { API, api, cerrarDb, contarActivos, db, fetchQA, limpiarDatosDePrueba, plantel, token } from './helpers.mjs';
 
 let activosAntes;
 before(async () => {
@@ -52,7 +52,7 @@ describe('Sem. 4 · Autenticación y sesiones', () => {
   });
 
   test('Contraseña incorrecta → 401 y token alterado → 401', async () => {
-    const r = await fetch(`${API}/auth/login`, {
+    const r = await fetchQA(`${API}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: 'admin@dif.local', password: 'contraseña-incorrecta-qa' }),
@@ -60,7 +60,7 @@ describe('Sem. 4 · Autenticación y sesiones', () => {
     assert.equal(r.status, 401);
     const t = await token('admin');
     const alterado = `${t.slice(0, -4)}AAAA`;
-    const r2 = await fetch(`${API}/auth/me`, { headers: { Authorization: `Bearer ${alterado}` } });
+    const r2 = await fetchQA(`${API}/auth/me`, { headers: { Authorization: `Bearer ${alterado}` } });
     assert.equal(r2.status, 401);
   });
 

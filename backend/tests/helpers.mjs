@@ -8,25 +8,68 @@
 //      terminar con limpiarDatosDePrueba(), aunque la prueba falle a la mitad.
 //   3. La bitácora de auditoría es inmutable (triggers): los eventos que generan las
 //      pruebas se conservan como evidencia; no se intenta borrarlos.
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
+import http from 'node:http';
 import { unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import mysql from 'mysql2/promise';
+import { ADMIN_DEMO, ROLES_DEMO } from '../src/db/cuentasDemo.js';
 
 const RAIZ_BACKEND = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 dotenv.config({ path: path.join(RAIZ_BACKEND, '.env') });
 
-export const API = (process.env.QA_API_URL || 'http://localhost:4000/api').replace(/\/$/, '');
+export const API = (process.env.QA_API_URL || 'http://127.0.0.1:4000/api').replace(/\/$/, '');
+
+// El límite de intentos de inicio de sesión es por IP de origen. Cada archivo de
+// pruebas corre en su propio proceso y sale desde una dirección de loopback propia
+// (127.0.0.2–251, fijada con localAddress: en Windows el destino no cambia el
+// origen), así los intentos fallidos que provocan las pruebas no se acumulan entre
+// corridas ni bloquean el login del navegador (127.0.0.1 / ::1).
+const ORIGEN = /^http:\/\/(127\.|localhost)/.test(API) ? `127.0.0.${2 + randomInt(250)}` : undefined;
+
+/** fetch mínimo sobre node:http con la dirección de origen de este proceso. */
+export async function fetchQA(url, { method = 'GET', headers = {}, body } = {}) {
+  // Request serializa el cuerpo (JSON o FormData multipart) y su Content-Type.
+  const peticion = new Request(url, { method, headers, body });
+  const datos = body === undefined ? null : Buffer.from(await peticion.arrayBuffer());
+  const cabeceras = Object.fromEntries(peticion.headers);
+  if (datos) cabeceras['content-length'] = String(datos.length);
+  return new Promise((resolver, rechazar) => {
+    const u = new URL(url);
+    const req = http.request({ hostname: u.hostname, port: u.port, path: u.pathname + u.search, method, headers: cabeceras, localAddress: ORIGEN }, (res) => {
+      const trozos = [];
+      res.on('data', (t) => trozos.push(t));
+      res.on('end', () => {
+        const buffer = Buffer.concat(trozos);
+        resolver({
+          status: res.statusCode,
+          headers: { get: (n) => res.headers[n.toLowerCase()] ?? null },
+          json: async () => JSON.parse(buffer.toString('utf8')),
+          arrayBuffer: async () => buffer,
+        });
+      });
+    });
+    req.on('error', rechazar);
+    req.end(datos ?? undefined);
+  });
+}
 export const PREFIJO_CCT = '15XQA';
 
-// Cuentas de prueba por rol; se pueden sobrescribir con variables de entorno.
-const CUENTAS = {
-  admin: [process.env.QA_ADMIN_EMAIL || process.env.ADMIN_EMAIL || 'admin@dif.local', process.env.QA_ADMIN_PASSWORD || process.env.ADMIN_PASSWORD || 'admin123'],
-  operador: [process.env.QA_OPERADOR_EMAIL || 'operador@dif.local', process.env.QA_OPERADOR_PASSWORD || 'operador123'],
-  consultor: [process.env.QA_CONSULTOR_EMAIL || 'consultor@dif.local', process.env.QA_CONSULTOR_PASSWORD || 'consultor123'],
-};
+// Cuentas por rol: QA_<ROL>_EMAIL / QA_<ROL>_PASSWORD (en backend/.env o el entorno).
+// Sin ellas, y solo fuera de producción, se usan las cuentas de demostración que
+// siembra la API (src/db/cuentasDemo.js); en producción la suite exige las variables.
+export function cuenta(rol) {
+  const email = process.env[`QA_${rol.toUpperCase()}_EMAIL`];
+  const password = process.env[`QA_${rol.toUpperCase()}_PASSWORD`];
+  if (email && password) return [email, password];
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(`Defina QA_${rol.toUpperCase()}_EMAIL y QA_${rol.toUpperCase()}_PASSWORD para correr la suite en producción`);
+  }
+  const demo = rol === 'admin' ? ADMIN_DEMO : ROLES_DEMO.find((c) => c.rol === rol);
+  return [demo.email, demo.password];
+}
 
 const DIR_DOCUMENTOS = process.env.DOCUMENTOS_DIR ? path.resolve(process.env.DOCUMENTOS_DIR) : path.join(RAIZ_BACKEND, 'storage/documentos');
 const DIR_REPORTES = process.env.REPORTES_DIR ? path.resolve(process.env.REPORTES_DIR) : path.join(RAIZ_BACKEND, 'storage/reportes');
@@ -57,8 +100,8 @@ export async function contarActivos() {
 const tokens = {};
 export async function token(rol) {
   if (tokens[rol]) return tokens[rol];
-  const [email, password] = CUENTAS[rol];
-  const r = await fetch(`${API}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) });
+  const [email, password] = cuenta(rol);
+  const r = await fetchQA(`${API}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) });
   if (r.status !== 200) throw new Error(`No se pudo iniciar sesión como ${rol} (${r.status}). ¿Está levantado el backend?`);
   tokens[rol] = (await r.json()).token;
   return tokens[rol];
@@ -74,7 +117,7 @@ export async function api(rol, metodo, ruta, cuerpo) {
     headers['Content-Type'] = 'application/json';
     body = JSON.stringify(cuerpo);
   }
-  const r = await fetch(`${API}${ruta}`, { method: metodo, headers, body });
+  const r = await fetchQA(`${API}${ruta}`, { method: metodo, headers, body });
   const tipo = r.headers.get('content-type') || '';
   const datos = r.status === 204 ? null : tipo.includes('json') ? await r.json() : Buffer.from(await r.arrayBuffer());
   return { status: r.status, body: datos, headers: r.headers };

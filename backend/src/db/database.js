@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { ES_PRODUCCION } from '../utils/config.js';
 import { cifrarBeneficiario, descifrar, estaCifrado } from '../utils/cifrado.js';
 import { ESTADOS, recalcularEstados, vigilarCicloEscolar } from '../services/estadoRegistro.js';
+import { ADMIN_DEMO, ROLES_DEMO } from './cuentasDemo.js';
 
 const SQL_ESTADOS = ESTADOS.map((e) => `'${e}'`).join(', ');
 
@@ -12,6 +13,7 @@ const {
   MYSQL_USER = 'root',
   MYSQL_PASSWORD = '',
   MYSQL_DATABASE = 'dif_sistema',
+  MYSQL_TIMEZONE: ZONA_HORARIA = '-06:00',
 } = process.env;
 
 function errorDetail(err) {
@@ -64,6 +66,15 @@ const pool = mysql.createPool({
   // to hand back — the frontend already does things like `.slice(0, 10)` on
   // these fields.
   dateStrings: true,
+  timezone: ZONA_HORARIA,
+});
+
+// Hora local del DIF (Estado de México, UTC-6 sin horario de verano desde 2022) en
+// cada conexión: NOW() y los DEFAULT CURRENT_TIMESTAMP de creado_en/actualizado_en
+// quedan en la misma hora que la bitácora y los reportes (fechaLocal), aunque el
+// servidor MySQL corra en UTC. Se ejecuta antes que cualquier consulta de la conexión.
+pool.on('connection', (conexion) => {
+  conexion.query('SET time_zone = ?', [ZONA_HORARIA]);
 });
 
 // Migración mínima e idempotente: agrega una columna solo si todavía no existe.
@@ -303,10 +314,10 @@ async function seedAdmin() {
   const [rows] = await pool.query('SELECT COUNT(*) AS n FROM usuarios');
   if (rows[0].n > 0) return;
 
-  const email = process.env.ADMIN_EMAIL || 'admin@dif.local';
-  const password = process.env.ADMIN_PASSWORD || 'admin123';
+  const email = process.env.ADMIN_EMAIL || ADMIN_DEMO.email;
+  const password = process.env.ADMIN_PASSWORD || ADMIN_DEMO.password;
   // En producción no se acepta la contraseña de ejemplo para la primera cuenta.
-  if (ES_PRODUCCION && (password === 'admin123' || password.length < 12)) {
+  if (ES_PRODUCCION && (password === ADMIN_DEMO.password || password.length < 12)) {
     throw new Error('En producción defina ADMIN_PASSWORD (12+ caracteres, distinta de la de ejemplo) para crear el administrador');
   }
   const hash = await bcrypt.hash(password, BCRYPT_COSTO);
@@ -338,11 +349,10 @@ async function seedDemoRole(email, password, nombre, rol) {
   console.log(`[dif] Usuario de demostración creado -> ${email} / ${password} (rol: ${rol})`);
 }
 
-// Solo fuera de producción: sus contraseñas son públicas (están en este archivo).
+// Solo fuera de producción: sus contraseñas son públicas (db/cuentasDemo.js).
 async function seedDemoRoles() {
   if (ES_PRODUCCION) return;
-  await seedDemoRole('operador@dif.local', 'operador123', 'Operador Demo', 'operador');
-  await seedDemoRole('consultor@dif.local', 'consultor123', 'Consultor Demo', 'consultor');
+  for (const { email, password, nombre, rol } of ROLES_DEMO) await seedDemoRole(email, password, nombre, rol);
 }
 
 // Correspondencia con el Diccionario de Datos (Capítulo III). El diccionario

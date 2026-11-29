@@ -38,8 +38,10 @@ describe('Sem. 1 · Módulo de beneficiarios y datos del alumno', () => {
     assert.equal(r.body.curp, curp, 'la API devuelve la CURP descifrada');
   });
 
-  test('Validación: nombre requerido (400), CURP mal formada o con dígito incorrecto (422), CCT inexistente (422)', async () => {
-    assert.equal((await api('operador', 'POST', '/beneficiarios', { nombre: 'X' })).status, 400);
+  test('Validación: nombre requerido, CURP mal formada o con dígito incorrecto, CCT inexistente → 422', async () => {
+    const sinApellido = await api('operador', 'POST', '/beneficiarios', { nombre: 'X' });
+    assert.equal(sinApellido.status, 422);
+    assert.deepEqual(sinApellido.body.errores, ['apellido_paterno: requerido']);
     const base = { nombre: 'A', apellido_paterno: 'B', escuela_cct: p.cct };
     assert.equal((await api('operador', 'POST', '/beneficiarios', { ...base, curp: 'CURPCORTA' })).status, 422);
     const digitoMal = curpSintetica('C').slice(0, 17) + ((Number(curpSintetica('C')[17]) + 1) % 10);
@@ -48,6 +50,32 @@ describe('Sem. 1 · Módulo de beneficiarios y datos del alumno', () => {
     assert.match(r.body.error, /dígito verificador/);
     assert.equal((await api('operador', 'POST', '/beneficiarios', { ...base, curp: curpSintetica('D'), escuela_cct: '15XQA0097Z' })).status, 422);
     assert.equal((await api('operador', 'POST', '/beneficiarios', { ...base, curp: curpSintetica('E'), tutor_curp: curpSintetica('E') })).status, 422);
+  });
+
+  test('Validación de datos y ficha: 422 con detalle (antes respondía 500) y sin guardar nada', async () => {
+    const [[{ n: antes }]] = await db().query('SELECT COUNT(*) AS n FROM beneficiarios');
+    const base = { nombre: 'A', apellido_paterno: 'B', escuela_cct: p.cct };
+    const casos = [
+      [{ peso: 'abc' }, /^peso: debe estar entre 8 y 150 kg$/],
+      [{ peso: '99999' }, /^peso:/],
+      [{ peso: '-3' }, /^peso:/],
+      [{ talla: '400' }, /^talla:/],
+      [{ fecha_nacimiento: '2020-13-45' }, /^fecha_nacimiento:/],
+      [{ fecha_nacimiento: '2020-02-31' }, /^fecha_nacimiento:/],
+      [{ fecha_nacimiento: '2999-01-01' }, /^fecha_nacimiento:/],
+      [{ grado: '9' }, /^grado:/],
+      [{ genero: 'Z' }, /^genero:/],
+      [{ tutor_telefono: '123' }, /^tutor_telefono:/],
+      [{ municipio: 'Ciudad Inventada QA' }, /^municipio:/],
+      [{ direccion: 'X'.repeat(300) }, /^direccion: máximo 255/],
+    ];
+    for (const [extra, esperado] of casos) {
+      const r = await api('operador', 'POST', '/beneficiarios', { ...base, ...extra });
+      assert.equal(r.status, 422, JSON.stringify(extra));
+      assert.ok(r.body.errores.some((e) => esperado.test(e)), `${JSON.stringify(extra)} → ${JSON.stringify(r.body.errores)}`);
+    }
+    const [[{ n: despues }]] = await db().query('SELECT COUNT(*) AS n FROM beneficiarios');
+    assert.equal(despues, antes);
   });
 
   test('CURP duplicada → 409', async () => {
@@ -78,9 +106,10 @@ describe('Sem. 2 · Estados de registro calculados automáticamente', () => {
   });
 
   test('Con todos los datos del formato → registro_completo', async () => {
-    const r = await api('operador', 'PUT', `/beneficiarios/${id}`, { peso: '28.5', talla: '131', direccion: 'CALLE QA 1' });
+    const r = await api('operador', 'PUT', `/beneficiarios/${id}`, { peso: '28.5', talla: '1.31', direccion: 'CALLE QA 1' });
     assert.equal(r.status, 200);
     assert.equal(r.body.estado_registro, 'registro_completo');
+    assert.equal(Number(r.body.talla), 131, 'la talla en metros se guarda en cm, como en la ficha');
   });
 
   test('Con Expediente Integral del ciclo vigente → documentacion_entregada', async () => {
@@ -93,8 +122,13 @@ describe('Sem. 2 · Estados de registro calculados automáticamente', () => {
   test('Actualización inválida se rechaza (422) sin modificar el registro', async () => {
     const r = await api('operador', 'PUT', `/beneficiarios/${id}`, { curp: 'XXQA000000HMCQZXA0' });
     assert.equal(r.status, 422);
-    const [[fila]] = await db().query('SELECT curp_hash FROM beneficiarios WHERE id = ?', [id]);
+    for (const cuerpo of [{ peso: 'mucho' }, { fecha_nacimiento: '2020-02-30' }, { nombre: '' }, { talla: '10' }]) {
+      const e = await api('operador', 'PUT', `/beneficiarios/${id}`, cuerpo);
+      assert.equal(e.status, 422, JSON.stringify(cuerpo));
+    }
+    const [[fila]] = await db().query('SELECT curp_hash, peso, talla, nombre FROM beneficiarios WHERE id = ?', [id]);
     assert.equal(fila.curp_hash, hashBusqueda(curp));
+    assert.deepEqual([Number(fila.peso), Number(fila.talla), fila.nombre], [28.5, 131, 'ALUMNO']);
   });
 });
 
