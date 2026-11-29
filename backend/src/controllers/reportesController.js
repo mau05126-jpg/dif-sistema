@@ -7,7 +7,8 @@ import pool from '../db/database.js';
 import { REPORTES, buscarReporte } from '../services/reportesOficiales.js';
 import { MIME_REPORTE, generarPdf, generarXlsx } from '../services/archivoReporte.js';
 import { sha256De } from '../utils/almacenDocumentos.js';
-import { cicloEscolarDe } from '../utils/cicloEscolar.js';
+import { cicloEscolarDe, ciclosHistoricos, validarCiclo } from '../utils/cicloEscolar.js';
+import { actorDe, registrarAuditoria } from '../services/auditoria.js';
 
 // Carpeta privada de reportes emitidos (misma idea que DOCUMENTOS_DIR): nunca se
 // sirve estática; los archivos salen solo por GET /api/reportes/emitidos/:id/archivo.
@@ -31,11 +32,21 @@ function reporteOError(req) {
   return reporte;
 }
 
-const definicion = ({ tipo, ref, icono, titulo, descripcion, columnas }) => ({ tipo, ref, icono, titulo, descripcion, columnas });
+const definicion = ({ tipo, ref, icono, titulo, descripcion, columnas, porCiclo = false }) => ({
+  tipo, ref, icono, titulo, descripcion, columnas, porCiclo,
+});
+
+// Ciclo escolar del reporte: el vigente por omisión, o uno de los históricos que el
+// sistema admite (los mismos de los expedientes rezagados, utils/cicloEscolar.js).
+function cicloOError(valor) {
+  const { ciclo, error } = validarCiclo(valor);
+  if (error) throw Object.assign(new Error(error.replace(/^ciclo_escolar: /, '')), { status: 400 });
+  return ciclo;
+}
 
 // GET /api/reportes — catálogo con el indicador vivo de cada reporte y los totales de la cabecera.
 export async function catalogo(req, res) {
-  const ciclo = cicloEscolarDe();
+  const ciclo = cicloOError(req.query.ciclo);
   const reportes = await Promise.all(
     REPORTES.map(async (r) => ({ ...definicion(r), indicador: (await r.consultar(ciclo)).indicador }))
   );
@@ -49,27 +60,28 @@ export async function catalogo(req, res) {
                JOIN beneficiarios b ON b.escuela_cct = e.cct AND b.activo = 1) AS plantelesConAlumnos`,
     [fechaLocal(new Date()).slice(0, 7)]
   );
-  res.json({ ciclo, resumen, reportes });
+  res.json({ ciclo, cicloVigente: cicloEscolarDe(), ciclos: [cicloEscolarDe(), ...ciclosHistoricos()], resumen, reportes });
 }
 
 // GET /api/reportes/:tipo/datos — vista previa: los mismos datos que llevará el archivo.
 export async function datos(req, res) {
   const reporte = reporteOError(req);
-  const ciclo = cicloEscolarDe();
+  const ciclo = cicloOError(req.query.ciclo);
   const { filas, totales, notas } = await reporte.consultar(ciclo);
   res.json({ ...definicion(reporte), ciclo, filas, totales, notas });
 }
 
-// POST /api/reportes/:tipo { formato: 'pdf' | 'xlsx' }
+// POST /api/reportes/:tipo { formato: 'pdf' | 'xlsx', ciclo?: 'AAAA-AAAA' }
 // Emite el archivo y lo registra en una transacción: el INSERT da el id con el que
-// se arma el folio (que va impreso en el archivo); luego se escribe el archivo y se
-// guardan su tamaño y su SHA-256 real. Si algo falla, no queda fila ni archivo.
+// se arma el folio (que va impreso en el archivo); luego se escribe el archivo, se
+// guardan su tamaño y su SHA-256 real, y la emisión queda en la auditoría forense.
+// Si algo falla, no queda fila, archivo ni evento.
 export async function generar(req, res) {
   const reporte = reporteOError(req);
   const formato = String(req.body?.formato || '').toLowerCase();
   if (!FORMATOS[formato]) return res.status(400).json({ error: 'formato: use "pdf" o "xlsx"' });
 
-  const ciclo = cicloEscolarDe();
+  const ciclo = cicloOError(req.body?.ciclo);
   const fecha = new Date();
   const archivo = `${randomUUID()}.${formato}`;
   const conn = await pool.getConnection();
@@ -94,6 +106,20 @@ export async function generar(req, res) {
       'UPDATE reportes_emitidos SET folio = ?, tamano_bytes = ?, sha256 = ?, filas = ? WHERE id = ?',
       [folio, buffer.length, sha256, datosReporte.filas.length, ins.insertId]
     );
+    await registrarAuditoria(conn, actorDe(req), {
+      accion: 'ALTA',
+      tabla: 'reportes_emitidos',
+      registroId: ins.insertId,
+      detalles: {
+        referencia: `${folio} · ${reporte.titulo}`,
+        origen: 'emision_reporte',
+        tipo: reporte.tipo,
+        formato,
+        ciclo_escolar: ciclo,
+        filas: datosReporte.filas.length,
+        sha256,
+      },
+    });
     await conn.commit();
     res.status(201).json(await emitidoPorId(ins.insertId));
   } catch (err) {

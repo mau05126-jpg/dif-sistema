@@ -1,11 +1,14 @@
 import pool from '../db/database.js';
 import { DOCUMENTOS_PADRON } from '../catalogos/tiposDocumento.js';
+import { cicloEscolarDe } from '../utils/cicloEscolar.js';
 
 // Catálogo de Reportes Oficiales. Cada reporte consulta el padrón real en MySQL
-// (beneficiarios activos + catálogo de escuelas) en el momento de emitirse: es un
-// corte a la fecha, no un histórico por ciclo, porque `beneficiarios` guarda solo
-// la situación vigente de cada alumno. El ciclo escolar se usa para el expediente
-// (documentos.ciclo_escolar) y para etiquetar el reporte emitido.
+// (beneficiarios activos + catálogo de escuelas) en el momento de emitirse: la
+// MATRÍCULA es siempre el corte vigente, porque `beneficiarios` guarda solo la
+// situación actual de cada alumno (no hay foto del padrón por ciclo). El ciclo
+// escolar elegido (vigente o uno histórico, utils/cicloEscolar.js) sí cambia el
+// avance del EXPEDIENTE (documentos.ciclo_escolar) en los reportes con
+// `porCiclo: true`, y etiqueta el reporte emitido.
 //
 // Tipos de columna: 'texto', 'numero' (entero) y 'porcentaje' (fracción 0–1).
 // `ancho` es el peso relativo de la columna en el PDF y los caracteres en Excel.
@@ -17,19 +20,29 @@ const CON_SOMATOMETRIA = 'b.peso IS NOT NULL AND b.talla IS NOT NULL AND b.talla
 const n = (v) => Number(v) || 0;
 const fraccion = (parte, total) => (total ? parte / total : 0);
 
+// Nota que aclara qué cambia con el ciclo cuando se consulta uno histórico.
+function notaCiclo(ciclo) {
+  return ciclo === cicloEscolarDe()
+    ? null
+    : `Ciclo histórico ${ciclo}: el expediente es el archivado en ese ciclo; la matrícula, el turno y el plantel son el corte vigente del padrón (el sistema no conserva matrícula por ciclo).`;
+}
+
+// Expediente Integral activo del alumno `b` en el ciclo (un parámetro: el ciclo).
+const CON_EXPEDIENTE = `EXISTS (SELECT 1 FROM documentos d
+   WHERE d.beneficiario_id = b.id AND d.categoria = '${DOCUMENTOS_PADRON[0].clave}'
+     AND d.ciclo_escolar = ? AND d.activo = 1)`;
+
 async function padron(ciclo) {
   const [filas] = await pool.query(
     `SELECT e.cct, e.nombre, e.localidad, e.nivel, e.turno,
             COUNT(b.id) AS alumnos,
             COALESCE(SUM(b.curp_hash IS NOT NULL), 0) AS curp_completa,
-            COALESCE(SUM(EXISTS (SELECT 1 FROM documentos d
-                                  WHERE d.beneficiario_id = b.id AND d.categoria = ?
-                                    AND d.ciclo_escolar = ? AND d.activo = 1)), 0) AS con_expediente
+            COALESCE(SUM(${CON_EXPEDIENTE}), 0) AS con_expediente
        FROM escuelas e
        LEFT JOIN beneficiarios b ON b.escuela_cct = e.cct AND b.activo = 1
       GROUP BY e.cct
       ORDER BY e.localidad, e.nombre`,
-    [DOCUMENTOS_PADRON[0].clave, ciclo]
+    [ciclo]
   );
   const [[{ sinPlantel }]] = await pool.query(
     `SELECT COUNT(*) AS sinPlantel FROM beneficiarios b
@@ -44,6 +57,7 @@ async function padron(ciclo) {
     'Con CURP: alumnos con CURP capturada (se guarda cifrada; no implica validación ante RENAPO).',
   ];
   if (n(sinPlantel)) notas.push(`${n(sinPlantel)} alumnos activos tienen un CCT que no está en el catálogo de escuelas y no aparecen en este desglose.`);
+  if (notaCiclo(ciclo)) notas.push(notaCiclo(ciclo));
   return {
     filas: datos,
     totales: ['TOTAL', `${datos.length} planteles`, '', '', '', alumnos, suma(6), suma(7)],
@@ -139,6 +153,49 @@ async function localidades() {
   };
 }
 
+// Concentrado por turno: los turnos son los registrados en el catálogo de escuelas
+// (Matutino, Vespertino, Tiempo Completo…); un plantel sin turno cuenta como "Sin turno".
+async function turnos(ciclo) {
+  const [filas] = await pool.query(
+    // Alias distinto de la columna (turno_escolar): en ORDER BY, "turno" se resolvería
+    // como e.turno y chocaría con ONLY_FULL_GROUP_BY.
+    `SELECT COALESCE(NULLIF(TRIM(e.turno), ''), 'Sin turno') AS turno_escolar,
+            COUNT(DISTINCT e.cct) AS planteles,
+            COUNT(b.id) AS alumnos,
+            COALESCE(SUM(b.genero = 'Femenino'), 0) AS mujeres,
+            COALESCE(SUM(b.genero = 'Masculino'), 0) AS hombres,
+            COALESCE(SUM(b.id IS NOT NULL AND ${CON_EXPEDIENTE}), 0) AS con_expediente
+       FROM escuelas e
+       LEFT JOIN beneficiarios b ON b.escuela_cct = e.cct AND b.activo = 1
+      GROUP BY 1
+      ORDER BY turno_escolar = 'Sin turno', alumnos DESC, turno_escolar`,
+    [ciclo]
+  );
+  const total = filas.reduce((s, f) => s + n(f.alumnos), 0);
+  const datos = filas.map((f) => [
+    f.turno_escolar, n(f.planteles), n(f.alumnos), n(f.mujeres), n(f.hombres), n(f.con_expediente),
+    fraccion(n(f.con_expediente), n(f.alumnos)), fraccion(n(f.alumnos), total),
+  ]);
+  const suma = (i) => datos.reduce((s, f) => s + f[i], 0);
+  const conExpediente = suma(5);
+  const notas = [
+    'Turno según el catálogo de escuelas cargado del padrón DIFEM (o capturado en el alta del plantel).',
+    `Con expediente: alumnos con Expediente Integral activo en el ciclo ${ciclo}.`,
+  ];
+  if (notaCiclo(ciclo)) notas.push(notaCiclo(ciclo));
+  const principal = datos[0];
+  return {
+    filas: datos,
+    totales: [`TOTAL (${datos.length} turnos)`, suma(1), total, suma(3), suma(4), conExpediente, fraccion(conExpediente, total), total ? 1 : 0],
+    notas,
+    indicador: {
+      etiqueta: 'Turnos atendidos',
+      valor: `${datos.length} turno${datos.length === 1 ? '' : 's'}`,
+      detalle: principal ? `${principal[0]}: ${(principal[7] * 100).toFixed(1)}% de la matrícula` : 'Sin planteles',
+    },
+  };
+}
+
 export const REPORTES = [
   {
     tipo: 'padron',
@@ -146,8 +203,9 @@ export const REPORTES = [
     prefijo: 'REP-PAD',
     icono: 'insert_chart',
     titulo: 'Padrón de Beneficiarios por Plantel Educativo',
-    descripcion: 'Alumnos activos por CCT con localidad, nivel y turno, CURP capturada y avance del expediente digital del ciclo vigente.',
+    descripcion: 'Alumnos activos por CCT con localidad, nivel y turno, CURP capturada y avance del expediente digital del ciclo elegido.',
     horizontal: true,
+    porCiclo: true,
     columnas: [
       { titulo: 'CCT', tipo: 'texto', ancho: 12 },
       { titulo: 'Escuela', tipo: 'texto', ancho: 30 },
@@ -211,6 +269,26 @@ export const REPORTES = [
       { titulo: '% del padrón', tipo: 'porcentaje', ancho: 12 },
     ],
     consultar: localidades,
+  },
+  {
+    tipo: 'turnos',
+    ref: 'REP-TUR-05',
+    prefijo: 'REP-TUR',
+    icono: 'schedule',
+    titulo: 'Concentrado de Matrícula por Turno',
+    descripcion: 'Planteles y alumnos activos por turno escolar, con desglose por sexo y avance del expediente digital del ciclo elegido.',
+    porCiclo: true,
+    columnas: [
+      { titulo: 'Turno', tipo: 'texto', ancho: 16 },
+      { titulo: 'Planteles', tipo: 'numero', ancho: 10 },
+      { titulo: 'Alumnos', tipo: 'numero', ancho: 10 },
+      { titulo: 'Mujeres', tipo: 'numero', ancho: 10 },
+      { titulo: 'Hombres', tipo: 'numero', ancho: 10 },
+      { titulo: 'Con expediente', tipo: 'numero', ancho: 11 },
+      { titulo: '% con expediente', tipo: 'porcentaje', ancho: 12 },
+      { titulo: '% del padrón', tipo: 'porcentaje', ancho: 12 },
+    ],
+    consultar: turnos,
   },
 ];
 

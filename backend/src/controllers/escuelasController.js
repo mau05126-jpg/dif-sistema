@@ -203,3 +203,56 @@ export async function alumnos(req, res) {
   const conExpediente = lista.filter((a) => a.expediente).length;
   res.json({ cct, escuela: escuela.nombre, ciclo, total: lista.length, conExpediente, pendientes: lista.length - conExpediente, alumnos: lista });
 }
+
+// DELETE /api/escuelas/:cct — elimina un plantel del catálogo (solo Administrador).
+// Solo procede si el plantel no tiene historial: ningún alumno (activo o dado de
+// baja; la llave foránea beneficiarios→escuelas es ON DELETE RESTRICT) y ningún
+// documento (documentos→escuelas es ON DELETE CASCADE, así que se revisa aquí para
+// no borrar evidencias ni expedientes). Es el caso de un CCT capturado por error.
+// La auditoría conserva todos sus datos, de modo que el borrado es rastreable.
+// Si el CCT viene en una carga posterior del padrón DIFEM, vuelve a darse de alta.
+export async function eliminar(req, res) {
+  const cct = String(req.params.cct || '').trim().toUpperCase();
+  const resultado = await enTransaccion(pool, async (conn) => {
+    const [[escuela]] = await conn.query('SELECT * FROM escuelas WHERE cct = ? FOR UPDATE', [cct]);
+    if (!escuela) return { status: 404, error: `El CCT ${cct} no existe en el catálogo de escuelas` };
+    const [[{ alumnos, activos }]] = await conn.query(
+      'SELECT COUNT(*) AS alumnos, COALESCE(SUM(activo = 1), 0) AS activos FROM beneficiarios WHERE escuela_cct = ?',
+      [cct]
+    );
+    const [[{ documentos }]] = await conn.query('SELECT COUNT(*) AS documentos FROM documentos WHERE escuela_cct = ?', [cct]);
+    if (Number(alumnos) || Number(documentos)) {
+      const motivos = [];
+      if (Number(alumnos)) motivos.push(`${alumnos} alumno(s) (${activos} activo(s), ${alumnos - activos} dado(s) de baja)`);
+      if (Number(documentos)) motivos.push(`${documentos} documento(s) o evidencia(s), incluido el historial`);
+      return {
+        status: 409,
+        error:
+          `No se puede eliminar el CCT ${cct}: tiene ${motivos.join(' y ')}. ` +
+          (Number(alumnos)
+            ? 'Reasigne a los alumnos a otro plantel antes de eliminarlo.'
+            : 'Un plantel con documentos se conserva para no perder el historial del expediente.'),
+        bloqueo: { alumnos: Number(alumnos), activos: Number(activos), documentos: Number(documentos) },
+      };
+    }
+    await conn.query('DELETE FROM escuelas WHERE cct = ?', [cct]);
+    // Todos los datos del plantel quedan como "antes" del borrado.
+    const cambios = Object.fromEntries(
+      ['nombre', 'localidad', 'nivel', 'turno', 'sostenimiento', 'marginacion', 'num_beneficiarios', 'folio']
+        .filter((c) => escuela[c] !== null && escuela[c] !== undefined && escuela[c] !== '')
+        .map((c) => [c, { antes: String(escuela[c]), despues: null }])
+    );
+    await registrarAuditoria(conn, actorDe(req), {
+      accion: 'ELIMINACION',
+      tabla: 'escuelas',
+      registroId: cct,
+      detalles: { referencia: escuela.nombre, origen: 'eliminacion_plantel', cambios },
+    });
+    return { status: 204 };
+  });
+  if (resultado.status !== 204) {
+    const { status, ...cuerpo } = resultado;
+    return res.status(status).json(cuerpo);
+  }
+  res.status(204).end();
+}

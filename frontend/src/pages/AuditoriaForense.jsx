@@ -27,7 +27,7 @@ const ETIQUETA_ESTADO = {
 };
 const valorCampo = (campo, v) => (campo === 'estado_registro' && v ? ETIQUETA_ESTADO[v] || v : v);
 
-const TABLAS = { beneficiarios: 'Beneficiarios', documentos: 'Documentos', escuelas: 'Escuelas', usuarios: 'Usuarios' };
+const TABLAS = { beneficiarios: 'Beneficiarios', documentos: 'Documentos', escuelas: 'Escuelas', usuarios: 'Usuarios', reportes_emitidos: 'Reportes' };
 const ROLES = { admin: 'Administrador', operador: 'Operador', consultor: 'Consultor' };
 const ORIGENES = {
   formulario: 'Formulario de beneficiario',
@@ -36,6 +36,8 @@ const ORIGENES = {
   registro_pdf: 'Registro por PDF',
   alta_manual: 'Alta manual de plantel',
   edicion_manual: 'Edición de plantel',
+  eliminacion_plantel: 'Eliminación de plantel',
+  emision_reporte: 'Emisión de reporte oficial',
   alta_usuario: 'Alta de usuario',
   edicion_usuario: 'Edición de usuario',
   baja_usuario: 'Suspensión de usuario',
@@ -53,6 +55,7 @@ const ETIQUETA_CAMPO = {
   cct: 'CCT', localidad: 'Localidad', nivel: 'Nivel', turno: 'Turno', sostenimiento: 'Sostenimiento', marginacion: 'Marginación',
   cargo: 'Cargo', email: 'Correo', rol: 'Rol',
   estado_registro: 'Estado de registro',
+  num_beneficiarios: 'Beneficiarios (padrón)', folio: 'Folio',
 };
 
 function fechaHora(valor) {
@@ -532,6 +535,9 @@ const DETALLES_VISIBLES = {
   sinPlantelEnCatalogo: 'Sin plantel en catálogo',
   correccionesOperador: 'Corregidos por el operador',
   estado_beneficiario: 'Estado de registro del alumno',
+  tipo: 'Tipo de reporte',
+  formato: 'Formato',
+  filas: 'Filas del reporte',
   estadosRecalculados: 'Estados de registro recalculados',
 };
 

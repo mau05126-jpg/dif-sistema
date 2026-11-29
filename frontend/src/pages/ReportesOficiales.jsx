@@ -73,7 +73,7 @@ function Metrica({ etiqueta, valor, detalle, icono, color = 'text-primary', deta
   );
 }
 
-function VistaPrevia({ tipo, onClose }) {
+function VistaPrevia({ tipo, ciclo, onClose }) {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState('');
   const cerrarRef = useRef(null);
@@ -83,13 +83,13 @@ function VistaPrevia({ tipo, onClose }) {
   useEffect(() => {
     let activo = true;
     client
-      .get(`/reportes/${tipo}/datos`)
+      .get(`/reportes/${tipo}/datos`, { params: { ciclo: ciclo || undefined } })
       .then((res) => activo && setDatos(res.data))
       .catch((err) => activo && setError(err.response?.data?.error || 'No se pudo cargar la vista previa.'));
     return () => {
       activo = false;
     };
-  }, [tipo]);
+  }, [tipo, ciclo]);
 
   useEffect(() => {
     const anterior = document.activeElement;
@@ -198,6 +198,9 @@ export default function ReportesOficiales() {
   const [generando, setGenerando] = useState(null); // `${tipo}:${formato}`
   const [ultimo, setUltimo] = useState(null);
   const [vistaPrevia, setVistaPrevia] = useState(null);
+  // Ciclo escolar de consulta y emisión ('' = el vigente). Cambia el avance del
+  // expediente en los reportes marcados "porCiclo"; la matrícula es siempre la vigente.
+  const [ciclo, setCiclo] = useState('');
   const [toast, setToast] = useState({ visible: false, titulo: '', desc: '', error: false });
   const timerToast = useRef(null);
 
@@ -210,13 +213,13 @@ export default function ReportesOficiales() {
 
   const cargarCatalogo = useCallback(() => {
     client
-      .get('/reportes')
+      .get('/reportes', { params: { ciclo: ciclo || undefined } })
       .then((res) => {
         setCatalogo(res.data);
         setErrorCatalogo('');
       })
       .catch((err) => setErrorCatalogo(err.response?.data?.error || 'No se pudo cargar el catálogo de reportes.'));
-  }, []);
+  }, [ciclo]);
 
   const cargarHistorial = useCallback(() => {
     setCargandoHistorial(true);
@@ -245,7 +248,7 @@ export default function ReportesOficiales() {
     setGenerando(`${reporte.tipo}:${formato}`);
     mostrarToast(`Generando ${FORMATOS[formato].etiqueta}: ${reporte.titulo}`, 'Consultando el padrón y calculando el sello SHA-256…');
     try {
-      const { data: emitido } = await client.post(`/reportes/${reporte.tipo}`, { formato });
+      const { data: emitido } = await client.post(`/reportes/${reporte.tipo}`, { formato, ciclo: ciclo || undefined });
       setUltimo(emitido);
       if (await descargar(emitido)) {
         mostrarToast(`${emitido.folio} emitido`, `${FORMATOS[formato].etiqueta} de ${formatoTamano(emitido.tamano_bytes)} · descarga iniciada.`);
@@ -271,6 +274,7 @@ export default function ReportesOficiales() {
   }
 
   const resumen = catalogo?.resumen;
+  const esHistorico = Boolean(catalogo && catalogo.ciclo !== catalogo.cicloVigente);
   const totalPaginas = Math.max(1, Math.ceil(historial.total / PAGE_SIZE));
   const num = (v) => Number(v || 0).toLocaleString('es-MX');
 
@@ -300,11 +304,35 @@ export default function ReportesOficiales() {
             <div className="flex items-center gap-space-xs rounded-lg bg-surface-container-low px-space-md py-space-sm shadow-inner">
               <span className="material-symbols-outlined text-[20px] text-warm-sand">calendar_month</span>
               <div className="flex flex-col">
-                <span className="font-label-sm text-label-sm uppercase text-on-surface-variant">Ciclo escolar vigente</span>
-                <span className="font-label-md text-label-md font-bold text-primary">{catalogo?.ciclo || '—'}</span>
+                <label htmlFor="ciclo-reporte" className="font-label-sm text-label-sm uppercase text-on-surface-variant">
+                  Periodo / ciclo escolar
+                </label>
+                <select
+                  id="ciclo-reporte"
+                  value={ciclo}
+                  onChange={(e) => setCiclo(e.target.value)}
+                  className="cursor-pointer rounded bg-transparent font-label-md text-label-md font-bold text-primary outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  {(catalogo?.ciclos || []).map((c, i) => (
+                    <option key={c} value={i === 0 ? '' : c}>
+                      {c}
+                      {i === 0 ? ' (vigente)' : ' (histórico)'}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
           </div>
+          {esHistorico && (
+            <p role="status" className="relative z-10 mt-space-md flex items-start gap-space-xs rounded-lg bg-warm-sand/15 px-space-md py-space-sm font-body-sm text-body-sm text-on-surface">
+              <span className="material-symbols-outlined text-[18px] text-warm-sand">history</span>
+              <span>
+                Ciclo histórico <strong>{catalogo.ciclo}</strong>: el avance del expediente es el archivado en ese ciclo. La
+                matrícula, el turno y el plantel son el corte vigente del padrón, porque el sistema no conserva la matrícula
+                de ciclos anteriores. El ciclo queda impreso en el archivo emitido.
+              </span>
+            </p>
+          )}
         </div>
 
         {/* Métricas reales */}
@@ -378,7 +406,7 @@ export default function ReportesOficiales() {
         )}
         <div className="mb-space-xl grid grid-cols-1 gap-space-lg md:grid-cols-2">
           {!catalogo && !errorCatalogo &&
-            [0, 1, 2, 3].map((i) => <div key={i} className="h-72 animate-pulse rounded-xl bg-pure-white shadow-sm" />)}
+            [0, 1, 2, 3, 4].map((i) => <div key={i} className="h-72 animate-pulse rounded-xl bg-pure-white shadow-sm" />)}
           {catalogo?.reportes.map((reporte) => (
             <div
               key={reporte.tipo}
@@ -390,9 +418,17 @@ export default function ReportesOficiales() {
                   <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-surface-container-low text-primary transition-transform group-hover:scale-105">
                     <span className="material-symbols-outlined text-[28px]">{reporte.icono}</span>
                   </div>
-                  <span className="rounded bg-surface-container-high px-space-xs py-0.5 font-data-mono-sm text-data-mono-sm text-on-surface">
-                    REF: {reporte.ref}
-                  </span>
+                  <div className="flex flex-col items-end gap-1">
+                    <span className="rounded bg-surface-container-high px-space-xs py-0.5 font-data-mono-sm text-data-mono-sm text-on-surface">
+                      REF: {reporte.ref}
+                    </span>
+                    <span
+                      title={reporte.porCiclo ? 'El avance del expediente cambia con el ciclo elegido' : 'Corte vigente del padrón; no depende del ciclo'}
+                      className="rounded bg-surface-container-low px-space-xs py-0.5 font-label-sm text-[11px] text-on-surface-variant"
+                    >
+                      {reporte.porCiclo ? `Expediente del ciclo ${catalogo.ciclo}` : 'Corte vigente'}
+                    </span>
+                  </div>
                 </div>
                 <h2 className="mb-space-xs font-headline-sm text-headline-sm text-primary">{reporte.titulo}</h2>
                 <p className="mb-space-md flex-1 font-body-md text-body-md leading-relaxed text-on-surface-variant">
@@ -584,7 +620,7 @@ export default function ReportesOficiales() {
         </div>
       </div>
 
-      {vistaPrevia && <VistaPrevia tipo={vistaPrevia} onClose={() => setVistaPrevia(null)} />}
+      {vistaPrevia && <VistaPrevia tipo={vistaPrevia} ciclo={ciclo} onClose={() => setVistaPrevia(null)} />}
 
       {/* Aviso flotante */}
       <div

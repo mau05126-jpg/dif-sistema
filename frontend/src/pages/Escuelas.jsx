@@ -4,7 +4,7 @@ import client from '../api/client.js';
 import AppLayout from '../components/AppLayout.jsx';
 import VisorDocumento, { formatoTamano } from '../components/VisorDocumento.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
-import { canManage } from '../utils/roles.js';
+import { canManage, isAdmin } from '../utils/roles.js';
 
 const PAGE_SIZE = 10;
 
@@ -87,6 +87,7 @@ function downloadCsv(filename, headers, rows) {
 export default function Escuelas() {
   const { user } = useAuth();
   const canWrite = canManage(user?.rol);
+  const canDelete = isAdmin(user?.rol);
   const [notice, setNotice] = useState(null);
   const [search, setSearch] = useState('');
   const [levelFilter, setLevelFilter] = useState('all');
@@ -156,7 +157,7 @@ export default function Escuelas() {
 
   function showNotice(message, type = 'info') {
     setNotice({ message, type });
-    setTimeout(() => setNotice(null), 3000);
+    setTimeout(() => setNotice(null), type === 'error' ? 7000 : 3000);
   }
 
   const levelCounts = useMemo(
@@ -362,6 +363,26 @@ export default function Escuelas() {
     setOpenFolders((prev) => ({ ...prev, [uploadCategory]: true }));
     if (errores.length) showNotice(`${subidos} de ${total} archivo(s) subidos. ${errores[0]}`, 'error');
     else showNotice(`${subidos} archivo(s) anexado(s) al CCT ${cct}, ciclo ${ciclo}.`, 'success');
+  }
+
+  // Solo un plantel sin alumnos (incluidas bajas) ni documentos: el servidor lo
+  // verifica (409 con el motivo) y deja el borrado en la auditoría forense.
+  async function handleEscuelaDelete(s) {
+    if (
+      !window.confirm(
+        `¿Eliminar del catálogo el CCT ${s.cct} (${s.nombre})?\n\nSolo es posible si no tiene alumnos ni documentos. La eliminación queda registrada en la Auditoría Forense.`
+      )
+    ) {
+      return;
+    }
+    try {
+      await client.delete(`/escuelas/${encodeURIComponent(s.cct)}`);
+      setSchools((prev) => prev.filter((e) => e.cct !== s.cct));
+      if (activeCct === s.cct) setActiveCct(null);
+      showNotice(`CCT ${s.cct} eliminado del catálogo.`, 'success');
+    } catch (err) {
+      showNotice(err.response?.data?.error || 'No se pudo eliminar el plantel.', 'error');
+    }
   }
 
   async function handleDocDelete(doc) {
@@ -712,6 +733,22 @@ export default function Escuelas() {
                             className="rounded-lg p-1.5 text-on-surface-variant transition-colors hover:bg-surface-container hover:text-status-info focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-container"
                           >
                             <span className="material-symbols-outlined text-[20px]">edit</span>
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            type="button"
+                            onClick={() => handleEscuelaDelete(s)}
+                            disabled={s.beneficiarios_activos > 0}
+                            title={
+                              s.beneficiarios_activos > 0
+                                ? `No se puede eliminar: tiene ${s.beneficiarios_activos} alumno(s) activo(s)`
+                                : 'Eliminar del catálogo'
+                            }
+                            aria-label={`Eliminar CCT ${s.cct}`}
+                            className="rounded-lg p-1.5 text-on-surface-variant transition-colors hover:bg-surface-container hover:text-status-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-container disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-on-surface-variant"
+                          >
+                            <span className="material-symbols-outlined text-[20px]">delete</span>
                           </button>
                         )}
                       </div>

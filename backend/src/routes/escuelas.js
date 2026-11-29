@@ -3,7 +3,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { requireRole } from '../middleware/requireRole.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { subirDocumento } from '../middleware/subirDocumento.js';
-import { actualizar, alumnos, crear, list } from '../controllers/escuelasController.js';
+import { actualizar, alumnos, crear, eliminar, list } from '../controllers/escuelasController.js';
 import { listarDeEscuela, subirAEscuela } from '../controllers/documentosController.js';
 
 const router = Router();
@@ -14,6 +14,8 @@ router.get('/', asyncHandler(list));
 // Alta y edición del catálogo: Admin y Operador (cada cambio queda en la auditoría).
 router.post('/', requireRole('admin', 'operador'), asyncHandler(crear));
 router.put('/:cct', requireRole('admin', 'operador'), asyncHandler(actualizar));
+// Eliminar: solo Administrador y solo un plantel sin alumnos ni documentos (409 si los tiene).
+router.delete('/:cct', requireRole('admin'), asyncHandler(eliminar));
 
 // Repositorio digital del plantel. Ver: todos los roles; subir: Admin y Operador
 // (requireRole antes de multer: un Consultor recibe 403 sin que el archivo se procese).
