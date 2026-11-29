@@ -68,6 +68,26 @@ Cámbialos editando `backend/.env` (`ADMIN_EMAIL` / `ADMIN_PASSWORD`) **antes** 
 - Bitácora de notas de seguimiento por caso
 - Dashboard con conteos y casos recientes
 
+## Filtros territoriales (criterio de "ruta")
+
+El cronograma del anteproyecto (Octubre, semana 3) menciona "filtros por ruta, turno y estado". Se revisaron las fuentes oficiales disponibles y **ninguna contiene el concepto de ruta**:
+
+- Padrón DIFEM en Excel (hojas *Menores*, *Escuelas*, *Entregas*, *Recibo*, *Concentrado Mensual*, *Registro Diario*): sin columna ni etiqueta de ruta.
+- Base de datos (`escuelas`, `beneficiarios`): sin campo de ruta.
+
+Para no inventar datos, el sistema organiza la cobertura territorial con los filtros que sí tienen respaldo en el padrón:
+
+| Filtro | Dónde |
+|---|---|
+| Localidad | Búsqueda Avanzada, Escuelas, reporte REP-LOC-04 |
+| Turno | Búsqueda Avanzada, reporte REP-TUR-05 |
+| Estado de registro y estatus | Beneficiarios, Búsqueda Avanzada |
+| CCT / nombre de escuela | Escuelas, Beneficiarios, Búsqueda Avanzada |
+
+**Ajuste propuesto al anteproyecto:** "Implementación de filtros por localidad, turno y estado".
+
+Si el DIF llegara a proporcionar un catálogo oficial de rutas de distribución (qué planteles atiende cada ruta), se agregaría un campo opcional `escuelas.ruta` con su filtro y reporte. Ese cambio requiere modificar el esquema y capturar la ruta de los 180 planteles.
+
 ## Notas para producción
 
 - Usa una instancia de MySQL administrada (o al menos con backups automáticos) y credenciales dedicadas con privilegios mínimos (el usuario solo necesita `CREATE`/`ALTER` la primera vez para preparar el esquema; después basta con `SELECT`/`INSERT`/`UPDATE`/`DELETE`).

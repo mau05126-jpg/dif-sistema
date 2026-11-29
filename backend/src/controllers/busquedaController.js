@@ -12,7 +12,10 @@ import { ESTADOS } from '../services/estadoRegistro.js';
 //   nivel        escuelas.nivel (Preescolar | Primaria | Secundaria)
 //   turno        escuelas.turno (Matutino | Vespertino)
 //   localidad    escuelas.localidad
-//   grados       lista separada por comas (1,2,3)
+//                (No hay filtro por "ruta": el dato no existe en el padrón DIFEM, en el
+//                 formato de entregas ni en la base. La agrupación territorial se hace
+//                 por localidad y turno; ver "Filtros territoriales" en el README.)
+//   grados      lista separada por comas (1,2,3)
 //   estatus      activo (por omisión) | inactivo | todos
 //   ciclo        AAAA-AAAA (por omisión el vigente): ciclo del expediente consultado
 //   expediente   todos (por omisión) | con | sin  — Expediente Integral activo en `ciclo`
