@@ -2,9 +2,13 @@ import ExcelJS from 'exceljs';
 
 // Lector del libro "Formatos de Entrega" (.xlsx / .xlsm) del Programa de
 // Desayunos Escolares. Solo dos hojas son tablas de datos:
-//   - "Menores":  encabezado en la fila 1, una fila por alumno.
+//   - "Menores":  encabezado en la fila 1, una fila por alumno. Las columnas sin
+//     encabezado (N–S: fórmulas auxiliares de impresión) y las filas que solo
+//     tienen esas fórmulas se ignoran.
 //   - "Escuelas": encabezado en la fila ~10 (hay títulos arriba), una fila por plantel.
-// El resto (Recibo, Concentrado Mensual, Registro Diario, Entregas) son
+//     Al final trae el aviso de privacidad en celdas combinadas: se descarta.
+// De la hoja oculta "Entregas" solo se toma el folio de la entrega (p. ej.
+// "8a. Entrega") y el mes. Recibo, Concentrado Mensual y Registro Diario son
 // formatos de impresión derivados y se ignoran.
 //
 // Se usa el lector en streaming de ExcelJS: recorre las filas sin cargar el
@@ -13,6 +17,8 @@ import ExcelJS from 'exceljs';
 
 const HOJA_MENORES = 'menores';
 const HOJA_ESCUELAS = 'escuelas';
+const HOJA_ENTREGAS = 'entregas';
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 
 // "C.C.T" -> "cct", "Tip. Escuela" -> "tipescuela", "Marginación 2020" -> "marginacion2020"
 function normalizarEncabezado(valor) {
@@ -62,9 +68,13 @@ function entero(valor) {
 
 const SEXO = { H: 'Masculino', M: 'Femenino' }; // mismos valores que el formulario de Beneficiarios
 
-function mapearMenor(fila) {
+function mapearMenor(fila, numeroFila) {
   const curp = (fila.curp || '').toUpperCase();
   return {
+    fila: numeroFila,
+    inegi: fila.inegi || null,
+    localidad: fila.localidad || null,
+    sexo: (fila.sexo || '').toUpperCase() || null,
     curp,
     nombre: fila.nombres || null,
     apellido_paterno: fila.primerap || null,
@@ -80,8 +90,9 @@ function mapearMenor(fila) {
   };
 }
 
-function mapearEscuela(fila) {
+function mapearEscuela(fila, numeroFila) {
   return {
+    fila: numeroFila,
     cct: (fila.cct || '').toUpperCase(),
     nombre: fila.nombredeescuela || null,
     localidad: fila.localidad || null,
@@ -99,23 +110,55 @@ function mapearEscuela(fila) {
  * de MySQL y los números de fila omitidos (sin datos personales).
  */
 export async function leerPadronExcel(rutaArchivo) {
-  const reader = new ExcelJS.stream.xlsx.WorkbookReader(rutaArchivo, {
-    sharedStrings: 'cache',
-    hyperlinks: 'ignore',
-    styles: 'ignore',
-    worksheets: 'emit',
-  });
+  try {
+    return await procesarHojas(
+      new ExcelJS.stream.xlsx.WorkbookReader(rutaArchivo, {
+        sharedStrings: 'cache',
+        hyperlinks: 'ignore',
+        styles: 'ignore',
+        worksheets: 'emit',
+      })
+    );
+  } catch (err) {
+    if (err.status) throw err;
+    // El lector en streaming exige que workbook.xml venga antes que las hojas dentro
+    // del .xlsx; algunos programas lo guardan al revés. Se reintenta cargando el libro
+    // completo (el padrón cabe sin problema en memoria).
+    const libro = new ExcelJS.Workbook();
+    try {
+      await libro.xlsx.readFile(rutaArchivo);
+    } catch {
+      throw Object.assign(new Error('El archivo no es un libro de Excel válido (.xlsx o .xlsm)'), { status: 422 });
+    }
+    return procesarHojas(hojasEnMemoria(libro));
+  }
+}
 
+// Misma forma que las hojas del lector en streaming: { name } + iterable de filas.
+function* hojasEnMemoria(libro) {
+  for (const ws of libro.worksheets) {
+    const filas = [];
+    ws.eachRow((row) => filas.push(row));
+    yield { name: ws.name, [Symbol.asyncIterator]: async function* () { yield* filas; } };
+  }
+}
+
+async function procesarHojas(reader) {
   const menores = [];
   const escuelas = [];
   const omitidos = { menores: [], escuelas: [] };
   const hojasEncontradas = new Set();
+  let entrega = null;
 
   for await (const hoja of reader) {
     const nombreHoja = normalizarEncabezado(hoja.name);
     const esMenores = nombreHoja === HOJA_MENORES;
     const esEscuelas = nombreHoja === HOJA_ESCUELAS;
 
+    if (nombreHoja === HOJA_ENTREGAS) {
+      entrega = await leerEntrega(hoja);
+      continue;
+    }
     if (!esMenores && !esEscuelas) {
       for await (const _ of hoja); // hay que consumir la hoja para avanzar a la siguiente
       continue;
@@ -142,7 +185,7 @@ export async function leerPadronExcel(rutaArchivo) {
       });
 
       if (esMenores) {
-        const menor = mapearMenor(fila);
+        const menor = mapearMenor(fila, row.number);
         if (!menor.curp && !menor.nombre) continue; // fila vacía
         if (menor.curp.length !== 18 || !menor.nombre || !menor.apellido_paterno) {
           omitidos.menores.push(row.number);
@@ -150,8 +193,10 @@ export async function leerPadronExcel(rutaArchivo) {
         }
         menores.push(menor);
       } else {
-        const escuela = mapearEscuela(fila);
+        const escuela = mapearEscuela(fila, row.number);
         if (!escuela.cct) continue; // filas vacías o de totales al final
+        // Aviso de privacidad (celdas combinadas al final): un texto largo, no un plantel.
+        if (escuela.cct.length > 20 && !/\d{2}[A-Z]{3}\d{4}/.test(escuela.cct)) continue;
         if (escuela.cct.length > 20 || !escuela.nombre) {
           omitidos.escuelas.push(row.number);
           continue;
@@ -175,5 +220,15 @@ export async function leerPadronExcel(rutaArchivo) {
     }
   }
 
-  return { menores, escuelas, omitidos };
+  return { menores, escuelas, omitidos, entrega };
+}
+
+// Hoja "Entregas" (oculta): folio ("Folio: 8a. Entrega"), número de entrega y mes.
+async function leerEntrega(hoja) {
+  const textos = [];
+  for await (const row of hoja) for (const v of row.values) if (texto(v)) textos.push(texto(v));
+  const folio = textos.map((t) => /folio:\s*(.+)/i.exec(t)?.[1]?.trim()).find(Boolean) || null;
+  const mes = textos.map((t) => t.toLowerCase()).find((t) => MESES.includes(t)) || null;
+  const numero = folio ? Number.parseInt(folio, 10) || null : null;
+  return folio || mes ? { folio, numero, mes: mes ? mes[0].toUpperCase() + mes.slice(1) : null } : null;
 }

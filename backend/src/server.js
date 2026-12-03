@@ -16,6 +16,7 @@ import importPadronRoutes from './routes/importPadron.js';
 import reportesRoutes from './routes/reportes.js';
 import auditoriaRoutes from './routes/auditoria.js';
 import usuariosRoutes from './routes/usuarios.js';
+import cargaEntregaRoutes from './routes/cargaEntrega.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 
 const app = express();
@@ -47,6 +48,7 @@ app.use('/api/admin/carga-padron', importPadronRoutes);
 app.use('/api/reportes', reportesRoutes);
 app.use('/api/auditoria', auditoriaRoutes);
 app.use('/api/usuarios', usuariosRoutes);
+app.use('/api/admin/entregas', cargaEntregaRoutes);
 
 app.use(notFound);
 app.use(errorHandler);

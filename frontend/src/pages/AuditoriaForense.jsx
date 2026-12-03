@@ -37,6 +37,7 @@ const ORIGENES = {
   alta_manual: 'Alta manual de plantel',
   edicion_manual: 'Edición de plantel',
   eliminacion_plantel: 'Eliminación de plantel',
+  carga_entrega: 'Carga de entrega del padrón',
   emision_reporte: 'Emisión de reporte oficial',
   alta_usuario: 'Alta de usuario',
   edicion_usuario: 'Edición de usuario',

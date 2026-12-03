@@ -17,6 +17,7 @@ const NAV_ITEMS = [
   { path: '/reportes', label: 'Reportes Oficiales', icon: 'analytics' },
   { path: '/auditoria', label: 'Auditoría y Seguridad', icon: 'verified_user', adminOnly: true },
   { path: '/usuarios', label: 'Usuarios y Roles', icon: 'admin_panel_settings', adminOnly: true },
+  { path: '/admin/entregas', label: 'Cargar Entregas', icon: 'upload_file', adminOnly: true },
 ];
 
 function initialsOf(name = '') {

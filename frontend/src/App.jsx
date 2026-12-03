@@ -16,6 +16,7 @@ import ReportesOficiales from './pages/ReportesOficiales.jsx';
 import AuditoriaForense from './pages/AuditoriaForense.jsx';
 import UsuariosRoles from './pages/UsuariosRoles.jsx';
 import CargaPadron from './pages/CargaPadron.jsx';
+import CargaEntregas from './pages/CargaEntregas.jsx';
 import RegistroPdf from './pages/RegistroPdf.jsx';
 import CambiarPassword from './pages/CambiarPassword.jsx';
 import { useAuth } from './context/AuthContext.jsx';
@@ -32,6 +33,7 @@ const SELF_LAYOUT_PATHS = new Set([
   '/auditoria',
   '/usuarios',
   '/admin/carga-padron',
+  '/admin/entregas',
   '/cambiar-password',
 ]);
 
@@ -76,6 +78,7 @@ export default function App() {
             <Route element={<AdminRoute />}>
               <Route path="/auditoria" element={<AuditoriaForense />} />
               <Route path="/usuarios" element={<UsuariosRoles />} />
+              <Route path="/admin/entregas" element={<CargaEntregas />} />
               {/* Sin enlace en el menú; la protección real está en el backend. */}
               <Route path="/admin/carga-padron" element={<CargaPadron />} />
             </Route>
