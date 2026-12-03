@@ -1,6 +1,8 @@
 import axios from 'axios';
 
-const client = axios.create({ baseURL: '/api' });
+// En desarrollo, '/api' pasa por el proxy de Vite. En Vercel, VITE_API_URL apunta a la
+// API del VPS (p. ej. https://api.dominio/api); se fija al compilar.
+const client = axios.create({ baseURL: import.meta.env.VITE_API_URL ?? '/api' });
 
 client.interceptors.request.use((config) => {
   const token = localStorage.getItem('dif_token');

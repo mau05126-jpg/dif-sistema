@@ -21,3 +21,7 @@ backend/.cache/
 
 # Salida generada por graphify (grafo de conocimiento del código)
 graphify-out/
+
+# Respaldos de la base (datos personales): nunca versionar
+*.sql
+!backend/src/db/auditoriaInmutable.sql
