@@ -1,145 +1,95 @@
-import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import client from '../api/client.js';
+import AppLayout from '../components/AppLayout.jsx';
+import { FichaBeneficiario } from '../components/FichaBeneficiario.jsx';
 
-const empty = {
-  nombre: '',
-  apellido_paterno: '',
-  apellido_materno: '',
-  curp: '',
-  fecha_nacimiento: '',
-  genero: '',
-  telefono: '',
-  direccion: '',
-  municipio: '',
-  estado_civil: '',
-  nivel_socioeconomico: '',
-  notas: '',
-};
-
+// /beneficiarios/nuevo y /beneficiarios/:id/editar ("Actualizar Datos" del expediente).
+// Mismo flujo completo que el modal de Beneficiarios: la ficha con CURP, CCT, grado,
+// grupo, turno (del plantel), peso, talla, domicilio y datos del tutor; guarda con
+// POST /beneficiarios/registro-manual (alta, con cruce contra el padrón) o
+// PUT /beneficiarios/:id/ficha (edición), que validan todo en el servidor.
 export default function BeneficiarioForm() {
   const { id } = useParams();
   const editing = Boolean(id);
   const navigate = useNavigate();
-  const [form, setForm] = useState(empty);
+  const [escuelas, setEscuelas] = useState([]);
+  const [inicial, setInicial] = useState(null);
   const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (editing) {
-      client.get(`/beneficiarios/${id}`).then((res) => setForm({ ...empty, ...res.data }));
-    }
+    client
+      .get('/escuelas')
+      .then((res) => setEscuelas(res.data))
+      .catch(() => setEscuelas([]));
+  }, []);
+
+  useEffect(() => {
+    if (!editing) return;
+    client
+      .get(`/beneficiarios/${id}`)
+      .then((res) => setInicial(res.data))
+      .catch((err) => setError(err.response?.status === 404 ? 'Beneficiario no encontrado.' : 'No se pudo cargar el beneficiario.'));
   }, [id, editing]);
 
-  function set(field) {
-    return (e) => setForm((f) => ({ ...f, [field]: e.target.value }));
+  async function guardar(valores) {
+    const { data } = editing
+      ? await client.put(`/beneficiarios/${id}/ficha`, valores)
+      : await client.post('/beneficiarios/registro-manual', valores);
+    return data;
   }
 
-  async function handleSubmit(e) {
-    e.preventDefault();
-    setError('');
-    setSaving(true);
-    try {
-      if (editing) {
-        await client.put(`/beneficiarios/${id}`, form);
-        navigate(`/beneficiarios/${id}`);
-      } else {
-        const { data } = await client.post('/beneficiarios', form);
-        navigate(`/beneficiarios/${data.id}`);
-      }
-    } catch (err) {
-      setError(err.response?.data?.error || 'No se pudo guardar el beneficiario');
-    } finally {
-      setSaving(false);
-    }
-  }
+  const terminar = useCallback(
+    (resultado) => navigate(resultado?.beneficiario?.id ? `/beneficiarios/${resultado.beneficiario.id}` : editing ? `/beneficiarios/${id}` : '/beneficiarios'),
+    [navigate, editing, id]
+  );
+  const cancelar = () => navigate(editing ? `/beneficiarios/${id}` : '/beneficiarios');
+
+  const nombre = inicial ? [inicial.nombre, inicial.apellido_paterno, inicial.apellido_materno].filter(Boolean).join(' ') : '';
 
   return (
-    <div>
-      <h1>{editing ? 'Editar beneficiario' : 'Nuevo beneficiario'}</h1>
-      {error && <div className="alert alert-error">{error}</div>}
-      <form className="card form-grid" onSubmit={handleSubmit}>
-        <label>
-          Nombre(s) *
-          <input value={form.nombre} onChange={set('nombre')} required />
-        </label>
-        <label>
-          Apellido paterno *
-          <input value={form.apellido_paterno} onChange={set('apellido_paterno')} required />
-        </label>
-        <label>
-          Apellido materno
-          <input value={form.apellido_materno || ''} onChange={set('apellido_materno')} />
-        </label>
-        <label>
-          CURP
-          <input
-            value={form.curp || ''}
-            onChange={set('curp')}
-            maxLength={18}
-            style={{ textTransform: 'uppercase' }}
-          />
-        </label>
-        <label>
-          Fecha de nacimiento
-          <input type="date" value={form.fecha_nacimiento || ''} onChange={set('fecha_nacimiento')} />
-        </label>
-        <label>
-          Genero
-          <select value={form.genero || ''} onChange={set('genero')}>
-            <option value="">Seleccionar...</option>
-            <option value="femenino">Femenino</option>
-            <option value="masculino">Masculino</option>
-            <option value="otro">Otro</option>
-          </select>
-        </label>
-        <label>
-          Telefono
-          <input value={form.telefono || ''} onChange={set('telefono')} />
-        </label>
-        <label>
-          Municipio
-          <input value={form.municipio || ''} onChange={set('municipio')} />
-        </label>
-        <label className="span-2">
-          Direccion
-          <input value={form.direccion || ''} onChange={set('direccion')} />
-        </label>
-        <label>
-          Estado civil
-          <select value={form.estado_civil || ''} onChange={set('estado_civil')}>
-            <option value="">Seleccionar...</option>
-            <option value="soltero">Soltero(a)</option>
-            <option value="casado">Casado(a)</option>
-            <option value="union_libre">Union libre</option>
-            <option value="divorciado">Divorciado(a)</option>
-            <option value="viudo">Viudo(a)</option>
-          </select>
-        </label>
-        <label>
-          Nivel socioeconomico
-          <select value={form.nivel_socioeconomico || ''} onChange={set('nivel_socioeconomico')}>
-            <option value="">Seleccionar...</option>
-            <option value="vulnerable">Vulnerable</option>
-            <option value="bajo">Bajo</option>
-            <option value="medio">Medio</option>
-            <option value="alto">Alto</option>
-          </select>
-        </label>
-        <label className="span-2">
-          Notas
-          <textarea rows={3} value={form.notas || ''} onChange={set('notas')} />
-        </label>
+    <AppLayout>
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-space-md">
+        <nav className="flex flex-wrap items-center gap-space-sm">
+          <Link
+            to={editing ? `/beneficiarios/${id}` : '/beneficiarios'}
+            className="inline-flex items-center gap-space-xs rounded bg-pure-white px-space-md py-space-sm font-label-md text-label-md text-primary-container shadow-sm transition-colors hover:bg-surface-container"
+          >
+            <span className="material-symbols-outlined text-[18px]">arrow_back</span>
+            <span>{editing ? 'Volver al expediente' : 'Volver al Padrón'}</span>
+          </Link>
+        </nav>
 
-        <div className="form-actions span-2">
-          <button type="button" className="btn" onClick={() => navigate(-1)}>
-            Cancelar
-          </button>
-          <button type="submit" className="btn btn-primary" disabled={saving}>
-            {saving ? 'Guardando...' : 'Guardar'}
-          </button>
+        <div className="overflow-hidden rounded-xl bg-pure-white shadow-sm">
+          <div className="flex items-center gap-space-sm bg-primary-container p-space-md text-on-primary">
+            <span className="material-symbols-outlined text-[24px] text-warm-sand">{editing ? 'edit_note' : 'person_add'}</span>
+            <div>
+              <h1 className="font-headline-sm text-headline-sm leading-tight text-on-primary">
+                {editing ? 'Actualizar datos del beneficiario' : 'Registrar nuevo beneficiario'}
+              </h1>
+              <p className="font-data-mono-sm text-data-mono-sm text-warm-sand">
+                {editing && nombre ? nombre : 'Formato de Pre-registro y Registro • Sistema DIF'}
+              </p>
+            </div>
+          </div>
+
+          {error ? (
+            <div className="m-space-lg rounded bg-error-container px-space-md py-space-sm font-body-sm text-body-sm text-on-error-container">{error}</div>
+          ) : editing && !inicial ? (
+            <div className="p-space-lg font-body-md text-body-md text-on-surface-variant">Cargando ficha…</div>
+          ) : (
+            <FichaBeneficiario
+              key={inicial?.id || 'nuevo'}
+              mode={editing ? 'edit' : 'create'}
+              initial={inicial}
+              escuelas={escuelas}
+              onSave={guardar}
+              onCancel={cancelar}
+              onDone={terminar}
+            />
+          )}
         </div>
-      </form>
-    </div>
+      </div>
+    </AppLayout>
   );
 }

@@ -37,9 +37,9 @@ const SELF_LAYOUT_PATHS = new Set([
   '/cambiar-password',
 ]);
 
-// /beneficiarios/:id (the read-only expediente) ships AppLayout too; /nuevo
-// and /:id/editar stay on the legacy Navbar until those screens are redone.
-const BENEFICIARIO_DETALLE_RE = /^\/beneficiarios\/(?!nuevo$)[^/]+$/;
+// Todas las pantallas de beneficiarios (expediente, Registro por PDF, nuevo y
+// editar con la ficha completa) usan AppLayout.
+const BENEFICIARIOS_RE = /^\/beneficiarios\//;
 
 export default function App() {
   const location = useLocation();
@@ -49,7 +49,7 @@ export default function App() {
   if (user?.debeCambiarPassword && location.pathname !== '/login') return <CambiarPassword obligatorio />;
 
   const hasOwnLayout =
-    SELF_LAYOUT_PATHS.has(location.pathname) || BENEFICIARIO_DETALLE_RE.test(location.pathname);
+    SELF_LAYOUT_PATHS.has(location.pathname) || BENEFICIARIOS_RE.test(location.pathname);
 
   return (
     <>

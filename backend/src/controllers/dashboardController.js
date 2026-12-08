@@ -15,17 +15,15 @@ export async function stats(req, res) {
      WHERE activo = 1 AND DATE_FORMAT(creado_en, '%Y-%m') = DATE_FORMAT(NOW(), '%Y-%m')`
   );
 
-  // A record is "pending" when it's missing the CURP or the school assignment
-  // it needs to be considered a complete file for the program.
-  const [[{ n: expedientesPendientes }]] = await pool.query(
-    `SELECT COUNT(*) AS n FROM beneficiarios
-     WHERE activo = 1 AND (curp_hash IS NULL OR escuela_cct IS NULL OR escuela_cct = '')`
-  );
-
   // Estado de registro (services/estadoRegistro.js) y cobertura documental del ciclo
-  // vigente: alumnos activos con documentación entregada / alumnos activos.
+  // vigente. Todos los indicadores salen de la MISMA columna estado_registro, así que
+  // cuadran entre sí:
+  //   totalBeneficiarios    = preregistro + registro_completo + documentacion_entregada
+  //   expedientesPendientes = preregistro + registro_completo (activos sin Expediente Integral del ciclo)
+  //   coberturaDocumental   = documentacion_entregada / totalBeneficiarios
   const [conteoEstados] = await pool.query('SELECT estado_registro, COUNT(*) AS n FROM beneficiarios GROUP BY estado_registro');
   const estadosRegistro = Object.fromEntries(ESTADOS.map((e) => [e, Number(conteoEstados.find((f) => f.estado_registro === e)?.n || 0)]));
+  const expedientesPendientes = estadosRegistro.preregistro + estadosRegistro.registro_completo;
   const coberturaDocumental = totalBeneficiarios
     ? Math.round((estadosRegistro.documentacion_entregada / totalBeneficiarios) * 10000) / 100
     : 0;
@@ -33,7 +31,7 @@ export async function stats(req, res) {
   const [porGrado] = await pool.query(
     `SELECT grado, COUNT(*) AS n FROM beneficiarios
      WHERE activo = 1 AND grado IS NOT NULL AND grado <> ''
-     GROUP BY grado ORDER BY grado`
+     GROUP BY grado ORDER BY CAST(grado AS UNSIGNED)`
   );
 
   const [porMunicipio] = await pool.query(
@@ -65,6 +63,7 @@ export async function stats(req, res) {
     escuelasAtendidas,
     nuevosEsteMes,
     expedientesPendientes,
+    criterioPendientes: 'Alumnos activos en preregistro o registro completo: aún sin Expediente Integral del ciclo vigente.',
     estadosRegistro,
     coberturaDocumental,
     porGrado,

@@ -202,7 +202,7 @@ export default function Dashboard() {
                 icon="assignment_late"
                 iconBg="bg-primary-container"
                 valueColor="text-status-danger"
-                foot="Requieren revisión de CURP o CCT"
+                foot={`Preregistro ${(stats.estadosRegistro?.preregistro ?? 0).toLocaleString('es-MX')} + registro completo ${(stats.estadosRegistro?.registro_completo ?? 0).toLocaleString('es-MX')}: sin Expediente Integral del ciclo`}
                 footIcon="priority_high"
                 footColor="text-status-danger"
               />

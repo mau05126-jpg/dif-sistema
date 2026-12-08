@@ -3,6 +3,7 @@ import { cifrarBeneficiario, descifrarBeneficiario, hashBusqueda } from '../util
 import { CURP_RE, curpDigitoValido, validarFicha } from '../services/extraccionRegistro.js';
 import { actorDe, diferencias, enTransaccion, referenciaBeneficiario, registrarAuditoria } from '../services/auditoria.js';
 import { ESTADOS, actualizarEstado, conEstado, faltantesRegistro } from '../services/estadoRegistro.js';
+import { filtrosBeneficiarios } from '../services/listadosNominales.js';
 
 // La CURP y los datos del tutor se guardan cifrados (utils/cifrado.js): se cifran
 // al escribir y se descifran al responder. Toda alta, edición o baja queda en la
@@ -79,7 +80,34 @@ function erroresDeMysql(err, res) {
   throw err;
 }
 
+const MAX_PAGINA = 100;
+
+// Resumen del padrón completo (sin filtros) para las tarjetas de Beneficiarios.
+async function resumenPadron() {
+  const [[r]] = await pool.query(
+    `SELECT COALESCE(SUM(activo = 1), 0) AS activos,
+            COUNT(DISTINCT CASE WHEN activo = 1 AND escuela_cct IS NOT NULL AND escuela_cct <> '' THEN escuela_cct END) AS plantelesActivos,
+            COALESCE(SUM(activo = 1 AND curp_hash IS NOT NULL), 0) AS conCurp,
+            COALESCE(SUM(activo = 0), 0) AS bajas,
+            ${ESTADOS.map((e) => `COALESCE(SUM(estado_registro = '${e}'), 0) AS ${e}`).join(', ')}
+       FROM beneficiarios`
+  );
+  const n = (v) => Number(v || 0);
+  return {
+    activos: n(r.activos),
+    plantelesActivos: n(r.plantelesActivos),
+    conCurp: n(r.conCurp),
+    bajas: n(r.bajas),
+    estados: Object.fromEntries(ESTADOS.map((e) => [e, n(r[e])])),
+  };
+}
+
+// GET /api/beneficiarios?page=&pageSize=&q=&cct=&grado=&estado=&registro=
+// Con `page` o `pageSize`, paginación y filtros en el servidor: solo se leen y
+// descifran las filas de la página. Responde { total, page, pageSize, filas, resumen }.
+// Sin ellos conserva la respuesta anterior (arreglo), que usan otras pantallas.
 export async function list(req, res) {
+  if (req.query.page !== undefined || req.query.pageSize !== undefined) return listarPagina(req, res);
   const { q, estado, registro } = req.query;
   // Default stays activo-only (existing behavior for other consumers);
   // the Beneficiarios screen passes estado=all so it can filter Activo/
@@ -112,6 +140,26 @@ export async function list(req, res) {
   }
 
   res.json(rows.map(descifrarBeneficiario));
+}
+
+async function listarPagina(req, res) {
+  const pageSize = Math.min(MAX_PAGINA, Math.max(1, Number(req.query.pageSize) || 10));
+  const { where, params, orden, paramsOrden } = filtrosBeneficiarios(req.query);
+  const [[{ total }]] = await pool.query(`SELECT COUNT(*) AS total FROM beneficiarios b ${where}`, params);
+  const paginas = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(paginas, Math.max(1, Number(req.query.page) || 1));
+  const [[filas], resumen] = await Promise.all([
+    pool.query(
+      `SELECT b.*, e.turno, e.ruta, e.nivel
+         FROM beneficiarios b LEFT JOIN escuelas e ON e.cct = b.escuela_cct
+         ${where}
+        ORDER BY ${orden}
+        LIMIT ? OFFSET ?`,
+      [...params, ...paramsOrden, pageSize, (page - 1) * pageSize]
+    ),
+    resumenPadron(),
+  ]);
+  res.json({ total: Number(total), page, pageSize, filas: filas.map(descifrarBeneficiario), resumen });
 }
 
 export async function get(req, res) {
