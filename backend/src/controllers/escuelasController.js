@@ -19,13 +19,16 @@ const REQUERIDOS = ['nombre', 'localidad', 'nivel', 'turno'];
 const ETIQUETAS = {
   nombre: 'El nombre del plantel',
   localidad: 'La localidad',
+  ruta: 'La ruta de distribución',
   nivel: 'El nivel escolar',
   turno: 'El turno',
   sostenimiento: 'El sostenimiento',
   marginacion: 'La marginación',
 };
 // Campos que se capturan a mano. num_beneficiarios y folio son del padrón y no se editan.
-const EDITABLES = ['nombre', 'localidad', 'nivel', 'turno', 'sostenimiento', 'marginacion'];
+// `ruta` (ruta de distribución) es opcional: no viene en el padrón DIFEM, se asigna aquí.
+const EDITABLES = ['nombre', 'localidad', 'ruta', 'nivel', 'turno', 'sostenimiento', 'marginacion'];
+const LARGO_MAXIMO = { ruta: 50 };
 
 const texto = (v) => {
   const t = String(v ?? '').trim().replace(/\s+/g, ' ');
@@ -47,10 +50,10 @@ function validarEscuela(cuerpo, { parcial = false } = {}) {
     }
     if (OPCIONES[campo] && !OPCIONES[campo].includes(valor)) {
       errores.push(`${campo}: ${ETIQUETAS[campo]} debe ser ${OPCIONES[campo].join(', ')}`);
-    } else if (valor.length > 255) {
-      errores.push(`${campo}: ${ETIQUETAS[campo]} admite máximo 255 caracteres`);
+    } else if (valor.length > (LARGO_MAXIMO[campo] || 255)) {
+      errores.push(`${campo}: ${ETIQUETAS[campo]} admite máximo ${LARGO_MAXIMO[campo] || 255} caracteres`);
     }
-    datos[campo] = valor;
+    datos[campo] = campo === 'ruta' ? valor.toUpperCase() : valor;
   }
   return { datos, errores };
 }
@@ -145,20 +148,47 @@ export async function actualizar(req, res) {
 // con `beneficiarios` es por el valor de la clave CCT (escuela_cct = cct); el
 // cotejamiento utf8mb4_0900_ai_ci hace la búsqueda insensible a mayúsculas.
 export async function list(req, res) {
-  const q = String(req.query.q || '').trim();
+  res.json(await consultarEscuelas(req.query));
+}
+
+/**
+ * Catálogo con conteos. q busca en CCT, nombre, localidad y ruta; nivel, turno,
+ * sostenimiento y ruta filtran por valor exacto ("sin_ruta" = planteles sin ruta).
+ */
+export async function consultarEscuelas({ q: busqueda = '', ruta: rutaFiltro = '', ...exactos } = {}) {
+  const q = String(busqueda || '').trim();
+  const ruta = String(rutaFiltro || '').trim();
   const like = `%${q}%`;
+  const where = [];
+  const params = [];
+  if (q) {
+    where.push('(e.cct LIKE ? OR e.nombre LIKE ? OR e.localidad LIKE ? OR e.ruta LIKE ?)');
+    params.push(like, like, like, like);
+  }
+  for (const campo of ['nivel', 'turno', 'sostenimiento']) {
+    const valor = String(exactos[campo] || '').trim();
+    if (valor) {
+      where.push(`e.${campo} = ?`);
+      params.push(valor);
+    }
+  }
+  if (ruta === 'sin_ruta') where.push("(e.ruta IS NULL OR TRIM(e.ruta) = '')");
+  else if (ruta) {
+    where.push('e.ruta = ?');
+    params.push(ruta);
+  }
   const [rows] = await pool.query(
     `SELECT e.*, COUNT(b.id) AS beneficiarios_activos,
             (SELECT COUNT(*) FROM documentos d
               WHERE d.escuela_cct = e.cct AND d.beneficiario_id IS NULL AND d.categoria IN (?) AND d.activo = 1) AS documentos
        FROM escuelas e
        LEFT JOIN beneficiarios b ON b.escuela_cct = e.cct AND b.activo = 1
-      ${q ? 'WHERE e.cct LIKE ? OR e.nombre LIKE ? OR e.localidad LIKE ?' : ''}
+      ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
       GROUP BY e.cct
       ORDER BY e.nombre`,
-    [CATEGORIAS_ESCUELA, ...(q ? [like, like, like] : [])]
+    [CATEGORIAS_ESCUELA, ...params]
   );
-  res.json(rows);
+  return rows;
 }
 
 // GET /api/escuelas/:cct/alumnos?ciclo=AAAA-AAAA
@@ -168,17 +198,24 @@ export async function list(req, res) {
 // alumno (no por el CCT del archivo), así que se ve aunque se haya archivado cuando el
 // alumno estaba en otro plantel; `expediente.escuela_cct` dice dónde quedó archivado.
 export async function alumnos(req, res) {
-  const cct = String(req.params.cct || '').trim().toUpperCase();
-  const [[escuela]] = await pool.query('SELECT cct, nombre FROM escuelas WHERE cct = ?', [cct]);
-  if (!escuela) return res.status(404).json({ error: `El CCT ${cct} no existe en el catálogo de escuelas` });
+  const resultado = await consultarAlumnos(req.params.cct, req.query.ciclo);
+  if (resultado.status) return res.status(resultado.status).json({ error: resultado.error });
+  res.json(resultado);
+}
 
-  const ciclo = String(req.query.ciclo || '').trim() || cicloEscolarDe();
-  if (!/^\d{4}-\d{4}$/.test(ciclo)) return res.status(400).json({ error: 'ciclo: formato AAAA-AAAA (p. ej. 2026-2027)' });
+/** Lista nominal del plantel con su expediente del ciclo; { status, error } si no procede. */
+export async function consultarAlumnos(cctPedido, cicloPedido) {
+  const cct = String(cctPedido || '').trim().toUpperCase();
+  const [[escuela]] = await pool.query('SELECT cct, nombre, localidad, ruta, turno, nivel FROM escuelas WHERE cct = ?', [cct]);
+  if (!escuela) return { status: 404, error: `El CCT ${cct} no existe en el catálogo de escuelas` };
+
+  const ciclo = String(cicloPedido || '').trim() || cicloEscolarDe();
+  if (!/^\d{4}-\d{4}$/.test(ciclo)) return { status: 400, error: 'ciclo: formato AAAA-AAAA (p. ej. 2026-2027)' };
 
   // Categorías que forman el expediente del padrón: la vigente y las retiradas (archivos anteriores).
   const categorias = [...DOCUMENTOS_PADRON.map((d) => d.clave), ...CATEGORIAS_HISTORICAS.map((c) => c.clave)];
   const [filas] = await pool.query(
-    `SELECT b.id, b.curp, b.nombre, b.apellido_paterno, b.apellido_materno, b.grado, b.grupo,
+    `SELECT b.id, b.curp, b.nombre, b.apellido_paterno, b.apellido_materno, b.grado, b.grupo, b.estado_registro,
             d.id AS doc_id, d.categoria, d.nombre_original, d.mime, d.tamano_bytes, d.creado_en,
             d.ciclo_escolar, d.escuela_cct AS doc_cct, d.sha256, u.nombre AS subido_por
        FROM beneficiarios b
@@ -201,7 +238,10 @@ export async function alumnos(req, res) {
       : null,
   }));
   const conExpediente = lista.filter((a) => a.expediente).length;
-  res.json({ cct, escuela: escuela.nombre, ciclo, total: lista.length, conExpediente, pendientes: lista.length - conExpediente, alumnos: lista });
+  return {
+    cct, escuela: escuela.nombre, plantel: escuela, ciclo,
+    total: lista.length, conExpediente, pendientes: lista.length - conExpediente, alumnos: lista,
+  };
 }
 
 // DELETE /api/escuelas/:cct — elimina un plantel del catálogo (solo Administrador).
@@ -238,7 +278,7 @@ export async function eliminar(req, res) {
     await conn.query('DELETE FROM escuelas WHERE cct = ?', [cct]);
     // Todos los datos del plantel quedan como "antes" del borrado.
     const cambios = Object.fromEntries(
-      ['nombre', 'localidad', 'nivel', 'turno', 'sostenimiento', 'marginacion', 'num_beneficiarios', 'folio']
+      ['nombre', 'localidad', 'ruta', 'nivel', 'turno', 'sostenimiento', 'marginacion', 'num_beneficiarios', 'folio']
         .filter((c) => escuela[c] !== null && escuela[c] !== undefined && escuela[c] !== '')
         .map((c) => [c, { antes: String(escuela[c]), despues: null }])
     );

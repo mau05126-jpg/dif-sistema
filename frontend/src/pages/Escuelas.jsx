@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import client from '../api/client.js';
+import { SIN_RUTA } from '../utils/catalogos.js';
+import { descargarExportacion } from '../utils/descargas.js';
 import AppLayout from '../components/AppLayout.jsx';
 import VisorDocumento, { formatoTamano } from '../components/VisorDocumento.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -65,24 +67,10 @@ const EMPTY_SCHOOL_FORM = {
   nivel: 'Primaria',
   turno: 'Matutino',
   localidad: '',
+  ruta: '',
   sostenimiento: '',
   marginacion: '',
 };
-
-function downloadCsv(filename, headers, rows) {
-  const lines = [headers, ...rows].map((r) =>
-    r.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(',')
-  );
-  const blob = new Blob(['﻿' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-}
 
 export default function Escuelas() {
   const { user } = useAuth();
@@ -96,6 +84,8 @@ export default function Escuelas() {
   const [loadError, setLoadError] = useState('');
   const [sostenimientoFilter, setSostenimientoFilter] = useState('all');
   const [shiftFilter, setShiftFilter] = useState('all');
+  const [rutaFilter, setRutaFilter] = useState('all');
+  const [exportando, setExportando] = useState(null);
   const [page, setPage] = useState(1);
 
   const [searchParams] = useSearchParams();
@@ -171,19 +161,22 @@ export default function Escuelas() {
   );
   const sostenimientos = useMemo(() => distintos(schools, 'sostenimiento'), [schools]);
   const turnos = useMemo(() => distintos(schools, 'turno'), [schools]);
+  const rutas = useMemo(() => distintos(schools, 'ruta'), [schools]);
+  const sinRuta = useMemo(() => schools.filter((s) => !s.ruta).length, [schools]);
 
   const filteredSchools = useMemo(() => {
     const q = search.trim().toLowerCase();
     return schools.filter((s) => {
-      const matchesQuery = !q || `${s.cct} ${s.nombre} ${s.localidad || ''}`.toLowerCase().includes(q);
+      const matchesQuery = !q || `${s.cct} ${s.nombre} ${s.localidad || ''} ${s.ruta || ''}`.toLowerCase().includes(q);
       const matchesLevel = levelFilter === 'all' || s.nivel === levelFilter;
       const matchesSostenimiento = sostenimientoFilter === 'all' || s.sostenimiento === sostenimientoFilter;
       const matchesShift = shiftFilter === 'all' || s.turno === shiftFilter;
-      return matchesQuery && matchesLevel && matchesSostenimiento && matchesShift;
+      const matchesRuta = rutaFilter === 'all' || (rutaFilter === SIN_RUTA ? !s.ruta : s.ruta === rutaFilter);
+      return matchesQuery && matchesLevel && matchesSostenimiento && matchesShift && matchesRuta;
     });
-  }, [schools, search, levelFilter, sostenimientoFilter, shiftFilter]);
+  }, [schools, search, levelFilter, sostenimientoFilter, shiftFilter, rutaFilter]);
 
-  useEffect(() => setPage(1), [search, levelFilter, sostenimientoFilter, shiftFilter]);
+  useEffect(() => setPage(1), [search, levelFilter, sostenimientoFilter, shiftFilter, rutaFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filteredSchools.length / PAGE_SIZE));
   const pageRows = filteredSchools.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -198,6 +191,7 @@ export default function Escuelas() {
     setLevelFilter('all');
     setSostenimientoFilter('all');
     setShiftFilter('all');
+    setRutaFilter('all');
     searchRef.current?.focus();
   }
 
@@ -397,12 +391,35 @@ export default function Escuelas() {
     }
   }
 
-  function exportExcel() {
-    downloadCsv(
-      'catalogo-escuelas-cct-dif.csv',
-      ['Clave CCT', 'Nombre del Plantel', 'Nivel', 'Turno', 'Localidad', 'Sostenimiento', 'Marginación 2020', 'Beneficiarios activos'],
-      filteredSchools.map((s) => [s.cct, s.nombre, s.nivel, s.turno, s.localidad, s.sostenimiento, s.marginacion, s.beneficiarios_activos])
-    );
+  // Exportación real del catálogo filtrado (PDF o Excel .xlsx), emitida por el
+  // servidor con folio y SHA-256 (POST /api/escuelas/exportar).
+  async function exportarCatalogo(formato) {
+    setExportando(formato);
+    try {
+      const filtros = {
+        q: search.trim() || undefined,
+        nivel: levelFilter !== 'all' ? levelFilter : undefined,
+        sostenimiento: sostenimientoFilter !== 'all' ? sostenimientoFilter : undefined,
+        turno: shiftFilter !== 'all' ? shiftFilter : undefined,
+        ruta: rutaFilter !== 'all' ? rutaFilter : undefined,
+      };
+      const { folio } = await descargarExportacion('/escuelas/exportar', { formato, ...filtros });
+      showNotice(`Catálogo exportado · folio ${folio}`, 'success');
+    } catch (err) {
+      showNotice(err.message, 'error');
+    } finally {
+      setExportando(null);
+    }
+  }
+
+  // Lista nominal del plantel en PDF o Excel (POST /api/escuelas/:cct/alumnos/exportar).
+  async function exportarAlumnos(cct, ciclo, formato) {
+    try {
+      const { folio } = await descargarExportacion(`/escuelas/${encodeURIComponent(cct)}/alumnos/exportar`, { formato, ciclo });
+      showNotice(`Lista nominal exportada · folio ${folio}`, 'success');
+    } catch (err) {
+      showNotice(err.message, 'error');
+    }
   }
 
   // El servidor devuelve la fila ya guardada (con sus conteos): se inserta o se
@@ -484,12 +501,23 @@ export default function Escuelas() {
           <div className="flex flex-wrap items-center gap-space-sm sm:flex-nowrap">
             <button
               type="button"
-              onClick={exportExcel}
-              title="Descargar Catálogo Completo en Formato XLSX"
-              className="flex h-11 flex-1 items-center justify-center gap-space-xs rounded-lg bg-surface-container-low px-space-md font-label-md text-label-md text-on-surface shadow-sm transition-colors duration-200 hover:bg-surface-container sm:flex-initial focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-container"
+              onClick={() => exportarCatalogo('xlsx')}
+              disabled={Boolean(exportando)}
+              title="Descargar el catálogo filtrado en Excel (.xlsx)"
+              className="flex h-11 flex-1 items-center justify-center gap-space-xs rounded-lg bg-surface-container-low px-space-md font-label-md text-label-md text-on-surface shadow-sm transition-colors duration-200 hover:bg-surface-container disabled:cursor-wait disabled:opacity-60 sm:flex-initial focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-container"
             >
-              <span className="material-symbols-outlined text-[20px] text-tertiary-container">table_view</span>
-              <span>Descargar Catálogo Excel</span>
+              <span className="material-symbols-outlined text-[20px] text-tertiary-container">{exportando === 'xlsx' ? 'progress_activity' : 'table_view'}</span>
+              <span>Catálogo Excel</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => exportarCatalogo('pdf')}
+              disabled={Boolean(exportando)}
+              title="Descargar el catálogo filtrado en PDF"
+              className="flex h-11 flex-1 items-center justify-center gap-space-xs rounded-lg bg-surface-container-low px-space-md font-label-md text-label-md text-on-surface shadow-sm transition-colors duration-200 hover:bg-surface-container disabled:cursor-wait disabled:opacity-60 sm:flex-initial focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-container"
+            >
+              <span className="material-symbols-outlined text-[20px] text-status-danger">{exportando === 'pdf' ? 'progress_activity' : 'picture_as_pdf'}</span>
+              <span>Catálogo PDF</span>
             </button>
             {canWrite && (
               <button
@@ -569,6 +597,30 @@ export default function Escuelas() {
                         {t}
                       </option>
                     ))}
+                  </select>
+                  <span className="material-symbols-outlined pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[18px] text-on-surface-variant">
+                    expand_more
+                  </span>
+                </div>
+              </div>
+              <div className="flex w-full min-w-[170px] flex-col gap-space-xs sm:w-auto">
+                <label htmlFor="rutaFilter" className="font-label-sm text-label-sm font-semibold uppercase tracking-wider text-on-surface-variant">
+                  Ruta
+                </label>
+                <div className="relative">
+                  <select
+                    id="rutaFilter"
+                    value={rutaFilter}
+                    onChange={(e) => setRutaFilter(e.target.value)}
+                    className="h-10 w-full cursor-pointer appearance-none rounded-lg bg-surface-container-low pl-3 pr-8 font-body-md text-body-md text-on-surface transition-colors hover:bg-surface-container focus:bg-pure-white focus:outline-none focus:ring-2 focus:ring-primary"
+                  >
+                    <option value="all">Todas las Rutas</option>
+                    {rutas.map((r) => (
+                      <option key={r} value={r}>
+                        Ruta {r}
+                      </option>
+                    ))}
+                    {sinRuta > 0 && <option value={SIN_RUTA}>Sin ruta ({sinRuta})</option>}
                   </select>
                   <span className="material-symbols-outlined pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[18px] text-on-surface-variant">
                     expand_more
@@ -659,7 +711,7 @@ export default function Escuelas() {
                           {s.nombre}
                         </span>
                         <span className="font-label-sm text-label-sm text-on-surface-variant">
-                          Turno {s.turno || '—'} • {s.localidad || '—'}
+                          Turno {s.turno || '—'} • {s.localidad || '—'} • {s.ruta ? `Ruta ${s.ruta}` : 'Sin ruta'}
                         </span>
                       </div>
                     </td>
@@ -891,6 +943,7 @@ export default function Escuelas() {
             canWrite={canWrite}
             registrarUrl={registroPdfUrl}
             onRegistrarPdfs={registrarExpedientesPdf}
+            onExportar={(formato) => exportarAlumnos(cctRepositorio, ciclo, formato)}
             onVer={(a) => setViendo({ ...a.expediente, etiqueta: `Expediente de ${a.nombre} ${a.apellido_paterno} · Ciclo ${a.expediente.ciclo_escolar}` })}
           />
 
@@ -1180,8 +1233,17 @@ const FILTROS_ALUMNOS = [
   { id: 'pendientes', label: 'Pendientes' },
 ];
 
-function AlumnosDelPlantel({ datos, cargando, canWrite, registrarUrl, onRegistrarPdfs, onVer }) {
+function AlumnosDelPlantel({ datos, cargando, canWrite, registrarUrl, onRegistrarPdfs, onVer, onExportar }) {
   const [filtro, setFiltro] = useState('todos');
+  const [exportando, setExportando] = useState(null);
+  async function exportar(formato) {
+    setExportando(formato);
+    try {
+      await onExportar(formato);
+    } finally {
+      setExportando(null);
+    }
+  }
   const inputPdfRef = useRef(null);
   const [busqueda, setBusqueda] = useState('');
   const visibles = useMemo(() => {
@@ -1219,6 +1281,28 @@ function AlumnosDelPlantel({ datos, cargando, canWrite, registrarUrl, onRegistra
               <div className="h-2 w-full overflow-hidden rounded-full bg-surface-container">
                 <div className="h-full rounded-full bg-status-success transition-[width] duration-500" style={{ width: `${avance}%` }} />
               </div>
+            </div>
+          )}
+          {datos?.total > 0 && (
+            <div className="flex shrink-0 items-center gap-1 rounded-lg bg-surface-container-low p-1" aria-label="Exportar lista nominal">
+              {[
+                ['xlsx', 'table_view', 'text-status-success', 'Excel'],
+                ['pdf', 'picture_as_pdf', 'text-status-danger', 'PDF'],
+              ].map(([formato, icono, color, texto]) => (
+                <button
+                  key={formato}
+                  type="button"
+                  onClick={() => exportar(formato)}
+                  disabled={Boolean(exportando)}
+                  title={`Descargar la lista nominal del plantel (ciclo ${datos.ciclo}) en ${texto}`}
+                  className="flex h-8 items-center gap-1 rounded bg-pure-white px-space-sm font-label-sm text-label-sm text-on-surface shadow-sm transition-colors hover:bg-surface-container disabled:cursor-wait disabled:opacity-60"
+                >
+                  <span aria-hidden="true" className={`material-symbols-outlined text-[16px] ${color}`}>
+                    {exportando === formato ? 'progress_activity' : icono}
+                  </span>
+                  {texto}
+                </button>
+              ))}
             </div>
           )}
           {canWrite && (
@@ -1517,6 +1601,19 @@ function EscuelaModal({ escuela, onClose, onSaved }) {
                 value={form.localidad}
                 onChange={(e) => set('localidad', e.target.value)}
                 placeholder="Ej. San Nicolás"
+                className={control}
+              />
+            </div>
+            <div>
+              <label htmlFor="escuela-ruta" className={etiqueta}>
+                Ruta de distribución
+              </label>
+              <input
+                id="escuela-ruta"
+                maxLength={50}
+                value={form.ruta}
+                onChange={(e) => set('ruta', e.target.value.toUpperCase())}
+                placeholder="Ej. RUTA 3 o NORTE"
                 className={control}
               />
             </div>

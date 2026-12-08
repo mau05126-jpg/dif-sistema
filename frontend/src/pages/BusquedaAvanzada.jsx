@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import client from '../api/client.js';
 import AppLayout from '../components/AppLayout.jsx';
 import { ESTADOS_REGISTRO, EstadoRegistroBadge, etiquetaEstado } from '../components/EstadoRegistro.jsx';
+import { SIN_RUTA } from '../utils/catalogos.js';
+import { descargarExportacion } from '../utils/descargas.js';
 
 // Etapas del trámite que se pueden filtrar (la baja se filtra con "Estatus en el Padrón").
 const ETAPAS_REGISTRO = ['preregistro', 'registro_completo', 'documentacion_entregada'];
@@ -10,7 +12,9 @@ const ETAPAS_REGISTRO = ['preregistro', 'registro_completo', 'documentacion_entr
 // Búsqueda Avanzada sobre el padrón REAL: GET /api/beneficiarios/busqueda (filtros,
 // paginación y resumen calculados en el servidor sobre beneficiarios + escuelas +
 // documentos) y GET /api/beneficiarios/busqueda/opciones (valores reales de los
-// filtros: niveles, turnos, localidades, grados y rango de peso/talla registrados).
+// filtros: niveles, turnos, localidades, rutas, grados y rango de peso/talla registrados).
+// La exportación (PDF / Excel) la emite el servidor con los mismos filtros:
+// POST /api/beneficiarios/busqueda/exportar.
 
 const PAGE_SIZE = 10;
 const DEBOUNCE_MS = 350;
@@ -30,6 +34,7 @@ const FILTROS_INICIALES = {
   q: '',
   cct: '',
   localidad: '',
+  ruta: '',
   nivel: '',
   turno: '',
   grados: [],
@@ -69,23 +74,10 @@ function apellidosNombre(b) {
 
 const pct = (n, total) => (total ? (n / total) * 100 : 0);
 
-function downloadCsv(filename, rows) {
-  const csv = rows.map((r) => r.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
-  const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-}
-
 // Parámetros de la API a partir de los filtros de la pantalla.
 function aParametros(f, extra = {}) {
   const p = { estatus: f.estatus, expediente: f.expediente, ...extra };
-  for (const k of ['q', 'cct', 'localidad', 'nivel', 'turno', 'ciclo']) if (String(f[k] || '').trim()) p[k] = String(f[k]).trim();
+  for (const k of ['q', 'cct', 'localidad', 'ruta', 'nivel', 'turno', 'ciclo']) if (String(f[k] || '').trim()) p[k] = String(f[k]).trim();
   if (f.grados.length) p.grados = f.grados.join(',');
   if (f.registro.length) p.registro = f.registro.join(',');
   if (f.somatometria) {
@@ -205,6 +197,7 @@ export default function BusquedaAvanzada() {
     if (f.q.trim()) list.push({ label: 'Alumno', value: f.q.trim() });
     if (f.cct) list.push({ label: 'Plantel', value: escuelaPorCct.get(f.cct)?.nombre ? `${escuelaPorCct.get(f.cct).nombre} (${f.cct})` : f.cct });
     if (f.localidad) list.push({ label: 'Localidad', value: f.localidad });
+    if (f.ruta) list.push({ label: 'Ruta', value: f.ruta === SIN_RUTA ? 'Sin ruta asignada' : f.ruta });
     if (f.nivel) list.push({ label: 'Nivel', value: f.nivel });
     if (f.turno) list.push({ label: 'Turno', value: f.turno });
     if (f.grados.length) list.push({ label: 'Grados', value: [...f.grados].sort().map((g) => `${g}°`).join(', ') });
@@ -219,71 +212,16 @@ export default function BusquedaAvanzada() {
     return list;
   }, [aplicados, escuelaPorCct, cicloConsultado, opciones]);
 
-  // Exportación: todo el resultado filtrado (no solo la página visible).
-  async function obtenerTodo() {
-    const { data } = await client.get('/beneficiarios/busqueda', { params: aParametros(aplicados, { pageSize: 'todos' }) });
-    return data;
-  }
-
-  function filaCsv(b) {
-    const imc = b.imc === null ? null : Number(b.imc);
-    return [
-      b.curp,
-      fullName(b),
-      b.escuela_nombre || '',
-      b.escuela_cct || '',
-      b.nivel || '',
-      b.turno || '',
-      b.localidad || '',
-      b.grado ? `${b.grado}°` : '',
-      b.grupo || '',
-      b.peso ?? '',
-      b.talla ?? '',
-      imc === null ? '' : imc.toFixed(1),
-      classifyImc(imc).label,
-      b.expediente_id ? `Con expediente (${b.expediente_fecha?.slice(0, 10)})` : 'Pendiente',
-      b.activo ? 'Activo' : 'Inactivo',
-      etiquetaEstado(b.estado_registro),
-    ];
-  }
-  const ENCABEZADOS = ['CURP', 'Nombre', 'Escuela', 'CCT', 'Nivel', 'Turno', 'Localidad', 'Grado', 'Grupo', 'Peso (kg)', 'Talla (cm)', 'IMC',
-    'Estatus Nutricional', `Expediente ${cicloConsultado}`, 'Estatus Registro', 'Estado de registro (ciclo vigente)'];
-
-  async function exportar(conResumen) {
+  // Exportación real del resultado filtrado completo (no solo la página visible):
+  // el servidor emite el PDF o el Excel (.xlsx) con folio, SHA-256 y los filtros impresos.
+  async function exportar(formato) {
     if (exportando) return;
-    setExportando(true);
+    setExportando(formato);
+    setError('');
     try {
-      const todo = await obtenerTodo();
-      const r = todo.resumen;
-      const encabezado = conResumen
-        ? [
-            ['Reporte de Búsqueda Avanzada - Padrón Escolar DIF San Felipe del Progreso'],
-            [`Generado: ${new Date().toLocaleString('es-MX')} · Ciclo ${todo.ciclo}`],
-            [`Filtros: ${chips.length ? chips.map((c) => `${c.label}: ${c.value}`).join(' · ') : 'ninguno'}`],
-            [],
-            ['Resumen del resultado filtrado'],
-            ['Indicador', 'Porcentaje', 'Casos'],
-            ['Alumnos encontrados', '', todo.total],
-            ['Con Expediente Integral en el ciclo', `${pct(r.conExpediente, todo.total).toFixed(1)}%`, r.conExpediente],
-            ['Con somatometría registrada', `${pct(r.conSomatometria, todo.total).toFixed(1)}%`, r.conSomatometria],
-            ['Normopeso (de los medidos)', `${pct(r.normal, r.conSomatometria).toFixed(1)}%`, r.normal],
-            ['Sobrepeso (de los medidos)', `${pct(r.sobrepeso, r.conSomatometria).toFixed(1)}%`, r.sobrepeso],
-            ['Riesgo bajo peso (de los medidos)', `${pct(r.bajo, r.conSomatometria).toFixed(1)}%`, r.bajo],
-            ...Object.keys(ESTADOS_REGISTRO).map((e) => [
-              `Estado: ${ESTADOS_REGISTRO[e].etiqueta}`,
-              `${pct(r.estados?.[e] || 0, todo.total).toFixed(1)}%`,
-              r.estados?.[e] || 0,
-            ]),
-            [],
-          ]
-        : [];
-      downloadCsv(conResumen ? 'reporte-busqueda-avanzada-dif.csv' : 'busqueda-avanzada-resultados.csv', [
-        ...encabezado,
-        ENCABEZADOS,
-        ...todo.filas.map(filaCsv),
-      ]);
-    } catch {
-      setError('No se pudo generar el archivo de exportación.');
+      await descargarExportacion('/beneficiarios/busqueda/exportar', { formato, ...aParametros(aplicados) });
+    } catch (err) {
+      setError(err.message);
     } finally {
       setExportando(false);
     }
@@ -369,7 +307,13 @@ export default function BusquedaAvanzada() {
                 >
                   <option value="">Todos los planteles</option>
                   {escuelas
-                    .filter((e) => (!filtros.nivel || e.nivel === filtros.nivel) && (!filtros.turno || e.turno === filtros.turno) && (!filtros.localidad || e.localidad === filtros.localidad))
+                    .filter(
+                      (e) =>
+                        (!filtros.nivel || e.nivel === filtros.nivel) &&
+                        (!filtros.turno || e.turno === filtros.turno) &&
+                        (!filtros.localidad || e.localidad === filtros.localidad) &&
+                        (!filtros.ruta || (filtros.ruta === SIN_RUTA ? !e.ruta : e.ruta === filtros.ruta))
+                    )
                     .map((e) => (
                       <option key={e.cct} value={e.cct}>
                         {e.nombre} · {e.cct}
@@ -391,6 +335,25 @@ export default function BusquedaAvanzada() {
                       {l}
                     </option>
                   ))}
+                </select>
+                <label className="mt-1 font-label-sm text-label-sm text-on-surface-variant" htmlFor="rutaSelect">
+                  Ruta de distribución
+                </label>
+                <select
+                  id="rutaSelect"
+                  value={filtros.ruta}
+                  onChange={(e) => set('ruta', e.target.value)}
+                  className="h-[42px] rounded bg-surface px-space-sm font-body-sm text-body-sm text-on-surface outline-none"
+                >
+                  <option value="">Todas las rutas</option>
+                  {(opciones?.rutas || []).map((r) => (
+                    <option key={r} value={r}>
+                      Ruta {r}
+                    </option>
+                  ))}
+                  {opciones?.plantelesSinRuta > 0 && (
+                    <option value={SIN_RUTA}>Sin ruta asignada ({opciones.plantelesSinRuta} planteles)</option>
+                  )}
                 </select>
               </div>
 
@@ -664,23 +627,25 @@ export default function BusquedaAvanzada() {
               <div className="flex shrink-0 items-center gap-space-sm self-end md:self-auto">
                 <button
                   type="button"
-                  onClick={() => exportar(false)}
-                  disabled={exportando || total === 0}
+                  onClick={() => exportar('xlsx')}
+                  disabled={Boolean(exportando) || total === 0}
                   className="flex h-10 items-center gap-1.5 rounded bg-surface px-3 font-label-md text-label-md text-on-surface shadow-sm transition-colors hover:bg-surface-container disabled:opacity-50"
                 >
-                  <span className="material-symbols-outlined text-[18px] text-tertiary-container">description</span>
-                  Exportar CSV
+                  <span className={`material-symbols-outlined text-[18px] text-status-success ${exportando === 'xlsx' ? 'motion-safe:animate-spin' : ''}`}>
+                    {exportando === 'xlsx' ? 'progress_activity' : 'table_view'}
+                  </span>
+                  Exportar Excel (.xlsx)
                 </button>
                 <button
                   type="button"
-                  onClick={() => exportar(true)}
-                  disabled={exportando || total === 0}
+                  onClick={() => exportar('pdf')}
+                  disabled={Boolean(exportando) || total === 0}
                   className="flex h-10 items-center gap-1.5 rounded bg-tertiary-container px-space-md font-label-md text-label-md text-pure-white shadow-sm transition-colors hover:bg-gold-hover disabled:opacity-50"
                 >
-                  <span className={`material-symbols-outlined text-[18px] text-warm-sand ${exportando ? 'motion-safe:animate-spin' : ''}`}>
-                    {exportando ? 'progress_activity' : 'download'}
+                  <span className={`material-symbols-outlined text-[18px] text-warm-sand ${exportando === 'pdf' ? 'motion-safe:animate-spin' : ''}`}>
+                    {exportando === 'pdf' ? 'progress_activity' : 'picture_as_pdf'}
                   </span>
-                  Descargar Reporte (CSV)
+                  Descargar Reporte (PDF)
                 </button>
               </div>
             </div>
@@ -1012,6 +977,7 @@ function FichaModal({ row, ciclo, onClose }) {
             <InfoBlock label="Nivel y Turno" value={[row.nivel, row.turno].filter(Boolean).join(' · ')} />
             <InfoBlock label="Grado y Grupo" value={row.grado ? `${row.grado}°${row.grupo ? ` - Grupo ${row.grupo}` : ''}` : null} />
             <InfoBlock label="Localidad" value={row.localidad} />
+            <InfoBlock label="Ruta de distribución" value={row.ruta || 'Sin asignar'} />
             <InfoBlock label="Peso" value={row.peso !== null ? `${row.peso} kg` : null} />
             <InfoBlock label="Talla" value={row.talla !== null ? `${row.talla} cm` : null} />
             <InfoBlock label="Tutor" value={row.tutor_nombre} />

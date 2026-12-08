@@ -134,6 +134,17 @@ async function migrarCicloEscolar() {
   }
 }
 
+// Ruta de distribución del plantel (filtro territorial del cronograma, Oct S3).
+// Idempotente: agrega la columna (opcional, se captura en Escuelas) y su índice
+// solo si faltan. Las cargas del padrón no la tocan: no viene en el Excel del DIFEM.
+async function migrarRutaEscuelas() {
+  await asegurarColumna('escuelas', 'ruta', 'VARCHAR(50) NULL AFTER localidad');
+  if (!(await existe('indice', 'escuelas', 'idx_escuelas_ruta'))) {
+    await pool.query('ALTER TABLE escuelas ADD INDEX idx_escuelas_ruta (ruta)');
+    console.log('[dif] Índice idx_escuelas_ruta agregado');
+  }
+}
+
 async function existe(tipo, tabla, nombre) {
   const consultas = {
     indice: 'SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?',
@@ -478,6 +489,7 @@ try {
       cct VARCHAR(20) PRIMARY KEY,
       nombre VARCHAR(255) NOT NULL,
       localidad VARCHAR(255),
+      ruta VARCHAR(50),
       nivel VARCHAR(50),
       turno VARCHAR(50),
       sostenimiento VARCHAR(50),
@@ -485,9 +497,11 @@ try {
       num_beneficiarios INT,
       folio INT,
       creado_en DATETIME DEFAULT CURRENT_TIMESTAMP,
-      actualizado_en DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+      actualizado_en DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      INDEX idx_escuelas_ruta (ruta)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   `);
+  await migrarRutaEscuelas();
 
   // Documentos anexos al expediente (actas, CURP, comprobantes…). Aquí solo se
   // guardan los metadatos; el archivo vive en DOCUMENTOS_DIR con un nombre UUID
@@ -546,6 +560,8 @@ try {
       sha256 CHAR(64) NULL,
       filas INT NOT NULL DEFAULT 0,
       generado_por INT NULL,
+      fecha_inicio DATE NULL,
+      fecha_fin DATE NULL,
       creado_en DATETIME DEFAULT CURRENT_TIMESTAMP,
       CONSTRAINT fk_reportes_usuario FOREIGN KEY (generado_por)
         REFERENCES usuarios(id) ON DELETE SET NULL,
@@ -555,6 +571,9 @@ try {
       INDEX idx_reportes_tipo (tipo)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   `);
+  // Periodo opcional (rango de fechas) con el que se emitió el reporte; NULL = todo el ciclo.
+  await asegurarColumna('reportes_emitidos', 'fecha_inicio', 'DATE NULL AFTER generado_por');
+  await asegurarColumna('reportes_emitidos', 'fecha_fin', 'DATE NULL AFTER fecha_inicio');
 
   // Bitácora de auditoría (Auditoría Forense). Una fila por alta, edición, baja o
   // carga; nunca se modifica ni se borra (triggers de revisarAuditoriaInmutable).

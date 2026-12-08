@@ -12,9 +12,8 @@ import { ESTADOS } from '../services/estadoRegistro.js';
 //   nivel        escuelas.nivel (Preescolar | Primaria | Secundaria)
 //   turno        escuelas.turno (Matutino | Vespertino)
 //   localidad    escuelas.localidad
-//                (No hay filtro por "ruta": el dato no existe en el padrón DIFEM, en el
-//                 formato de entregas ni en la base. La agrupación territorial se hace
-//                 por localidad y turno; ver "Filtros territoriales" en el README.)
+//   ruta         escuelas.ruta (ruta de distribución capturada en Escuelas; no viene
+//                en el padrón DIFEM). "sin_ruta" = planteles sin ruta asignada.
 //   grados      lista separada por comas (1,2,3)
 //   estatus      activo (por omisión) | inactivo | todos
 //   ciclo        AAAA-AAAA (por omisión el vigente): ciclo del expediente consultado
@@ -33,14 +32,20 @@ const IMC = 'b.peso / POW(b.talla / 100, 2)';
 const CON_SOMATOMETRIA = 'b.peso IS NOT NULL AND b.talla IS NOT NULL AND b.talla > 0';
 
 const MAX_PAGINA = 100;
-const MAX_EXPORTAR = 20000;
+export const MAX_EXPORTAR = 20000;
 
 const numero = (v) => (v === undefined || v === '' || Number.isNaN(Number(v)) ? null : Number(v));
 
-export async function buscar(req, res) {
-  const p = req.query;
+export const SIN_RUTA = 'sin_ruta';
+
+/**
+ * Arma el FROM/WHERE de la búsqueda a partir de los filtros (query o body).
+ * Devuelve { error } o { ciclo, desde, paramsDesde }. Lo usan la búsqueda paginada
+ * y la exportación a PDF/XLSX (controllers/exportacionesController.js).
+ */
+export function prepararBusqueda(p = {}) {
   const ciclo = String(p.ciclo || '').trim() || cicloEscolarDe();
-  if (!/^\d{4}-\d{4}$/.test(ciclo)) return res.status(400).json({ error: 'ciclo: formato AAAA-AAAA (p. ej. 2026-2027)' });
+  if (!/^\d{4}-\d{4}$/.test(ciclo)) return { error: 'ciclo: formato AAAA-AAAA (p. ej. 2026-2027)' };
 
   const where = [];
   const params = [];
@@ -62,6 +67,12 @@ export async function buscar(req, res) {
       where.push(`${columna} = ?`);
       params.push(valor);
     }
+  }
+  const ruta = String(p.ruta || '').trim();
+  if (ruta === SIN_RUTA) where.push("(e.ruta IS NULL OR TRIM(e.ruta) = '')");
+  else if (ruta) {
+    where.push('e.ruta = ?');
+    params.push(ruta);
   }
 
   const grados = String(p.grados || '').split(',').map((g) => g.trim()).filter((g) => /^\d{1,2}$/.test(g));
@@ -100,6 +111,22 @@ export async function buscar(req, res) {
        LIMIT 1)
     ${where.length ? `WHERE ${where.join(' AND ')}` : ''}`;
   const paramsDesde = [ciclo, categorias, DOCUMENTOS_PADRON[0].clave, ...params];
+  return { ciclo, desde, paramsDesde };
+}
+
+// Columnas de cada fila del resultado (búsqueda y exportación).
+export const COLUMNAS_RESULTADO = `b.id, b.curp, b.nombre, b.apellido_paterno, b.apellido_materno, b.fecha_nacimiento, b.genero,
+            b.grado, b.grupo, b.peso, b.talla, b.tutor_nombre, b.activo, b.estado_registro, b.escuela_cct,
+            COALESCE(e.nombre, b.escuela_nombre) AS escuela_nombre, e.nivel, e.turno, e.localidad, e.ruta,
+            IF(${CON_SOMATOMETRIA}, ROUND(${IMC}, 1), NULL) AS imc,
+            d.id AS expediente_id, d.creado_en AS expediente_fecha`;
+export const ORDEN_RESULTADO = 'b.apellido_paterno, b.apellido_materno, b.nombre, b.id';
+
+export async function buscar(req, res) {
+  const p = req.query;
+  const consulta = prepararBusqueda(p);
+  if (consulta.error) return res.status(400).json({ error: consulta.error });
+  const { ciclo, desde, paramsDesde } = consulta;
 
   const exportar = p.pageSize === 'todos';
   const pageSize = exportar ? MAX_EXPORTAR : Math.min(MAX_PAGINA, Math.max(1, Number(p.pageSize) || 10));
@@ -119,13 +146,9 @@ export async function buscar(req, res) {
     paramsDesde
     ),
     pool.query(
-    `SELECT b.id, b.curp, b.nombre, b.apellido_paterno, b.apellido_materno, b.fecha_nacimiento, b.genero,
-            b.grado, b.grupo, b.peso, b.talla, b.tutor_nombre, b.activo, b.estado_registro, b.escuela_cct,
-            COALESCE(e.nombre, b.escuela_nombre) AS escuela_nombre, e.nivel, e.turno, e.localidad,
-            IF(${CON_SOMATOMETRIA}, ROUND(${IMC}, 1), NULL) AS imc,
-            d.id AS expediente_id, d.creado_en AS expediente_fecha
+    `SELECT ${COLUMNAS_RESULTADO}
        ${desde}
-      ORDER BY b.apellido_paterno, b.apellido_materno, b.nombre, b.id
+      ORDER BY ${ORDEN_RESULTADO}
       LIMIT ? OFFSET ?`,
     [...paramsDesde, pageSize, (page - 1) * pageSize]
     ),
@@ -151,7 +174,7 @@ export async function buscar(req, res) {
 
 // GET /api/beneficiarios/busqueda/opciones — valores reales para los filtros.
 export async function opciones(req, res) {
-  const [[niveles], [turnos], [localidades], [grados], [[medidas]]] = await Promise.all([
+  const [[niveles], [turnos], [localidades], [grados], [[medidas]], [rutas], [[{ sinRuta }]]] = await Promise.all([
     pool.query("SELECT DISTINCT nivel FROM escuelas WHERE nivel IS NOT NULL AND nivel <> '' ORDER BY nivel"),
     pool.query("SELECT DISTINCT turno FROM escuelas WHERE turno IS NOT NULL AND turno <> '' ORDER BY turno"),
     pool.query("SELECT DISTINCT localidad FROM escuelas WHERE localidad IS NOT NULL AND localidad <> '' ORDER BY localidad"),
@@ -161,11 +184,15 @@ export async function opciones(req, res) {
               SUM(${CON_SOMATOMETRIA.replace(/b\./g, '')}) AS conSomatometria
          FROM beneficiarios`
     ),
+    pool.query("SELECT DISTINCT ruta FROM escuelas WHERE ruta IS NOT NULL AND TRIM(ruta) <> '' ORDER BY ruta"),
+    pool.query("SELECT COUNT(*) AS sinRuta FROM escuelas WHERE ruta IS NULL OR TRIM(ruta) = ''"),
   ]);
   res.json({
     niveles: niveles.map((r) => r.nivel),
     turnos: turnos.map((r) => r.turno),
     localidades: localidades.map((r) => r.localidad),
+    rutas: rutas.map((r) => r.ruta),
+    plantelesSinRuta: Number(sinRuta || 0),
     grados: grados.map((r) => r.grado),
     medidas: {
       pesoMin: medidas.pesoMin === null ? null : Number(medidas.pesoMin),
