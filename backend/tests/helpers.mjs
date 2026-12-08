@@ -187,3 +187,51 @@ export async function limpiarDatosDePrueba({ reportes = [] } = {}) {
 }
 
 export const DIR = { documentos: DIR_DOCUMENTOS, reportes: DIR_REPORTES };
+
+// PDF mínimo armado a mano: cada objeto con su desplazamiento exacto en la tabla xref.
+// Un comentario aleatorio hace único cada archivo (su SHA-256 nunca se repite, así
+// no lo reutiliza la caché de análisis OCR ni el control de duplicados).
+function armarPdf(cuerpos) {
+  const partes = [Buffer.from(`%PDF-1.4\n% QA ${randomBytes(8).toString('hex')}\n`)];
+  const desplazamientos = [];
+  let largo = partes[0].length;
+  cuerpos.forEach((cuerpo, i) => {
+    desplazamientos.push(largo);
+    const objeto = Buffer.concat([Buffer.from(`${i + 1} 0 obj\n`), Buffer.isBuffer(cuerpo) ? cuerpo : Buffer.from(cuerpo, 'latin1'), Buffer.from('\nendobj\n')]);
+    partes.push(objeto);
+    largo += objeto.length;
+  });
+  const xref = `xref\n0 ${cuerpos.length + 1}\n0000000000 65535 f \n${desplazamientos.map((d) => `${String(d).padStart(10, '0')} 00000 n \n`).join('')}`;
+  partes.push(Buffer.from(`${xref}trailer\n<< /Size ${cuerpos.length + 1} /Root 1 0 R >>\nstartxref\n${largo}\n%%EOF\n`));
+  return Buffer.concat(partes);
+}
+
+/** PDF con capa de texto: una página por elemento de `paginas` (texto ASCII, un renglón). */
+export function pdfConTexto(paginas) {
+  const n = paginas.length;
+  // 1 catálogo, 2 páginas, 3 fuente; luego, por página, la página y su contenido.
+  const hijos = paginas.map((_, i) => `${4 + i * 2} 0 R`).join(' ');
+  const cuerpos = ['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Kids [${hijos}] /Count ${n} >>`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+  for (const [i, texto] of paginas.entries()) {
+    const flujo = texto ? `BT /F1 12 Tf 50 700 Td (${texto.replace(/[\()]/g, '\$&')}) Tj ET` : '';
+    cuerpos.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`);
+    cuerpos.push(`<< /Length ${Buffer.byteLength(flujo, 'latin1')} >>\nstream\n${flujo}\nendstream`);
+  }
+  return armarPdf(cuerpos);
+}
+
+/** PDF escaneado: una sola página que es una imagen JPEG (sin capa de texto). */
+export function pdfConImagen(jpeg, ancho, alto) {
+  const flujo = `q 612 0 0 792 0 0 cm /Im0 Do Q`;
+  return armarPdf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>',
+    Buffer.concat([
+      Buffer.from(`<< /Type /XObject /Subtype /Image /Width ${ancho} /Height ${alto} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n`),
+      jpeg,
+      Buffer.from('\nendstream'),
+    ]),
+    `<< /Length ${flujo.length} >>\nstream\n${flujo}\nendstream`,
+  ]);
+}

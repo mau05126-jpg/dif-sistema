@@ -78,17 +78,17 @@ describe('Sem. 1-2 · Biblioteca digital por CCT: carga, consulta, descarga y re
   });
 });
 
-describe('Sem. 2-3 · Reportes oficiales por escuela, localidad, ciclo escolar y turno', () => {
-  test('Catálogo: 5 reportes, ciclo vigente y 2 históricos', async () => {
+describe('Sem. 2-3 · Reportes oficiales por escuela, localidad, ruta, ciclo escolar y turno', () => {
+  test('Catálogo: 7 reportes, ciclo vigente y 2 históricos', async () => {
     const r = await api('consultor', 'GET', '/reportes');
-    assert.deepEqual(r.body.reportes.map((x) => x.ref), ['REP-PAD-01', 'REP-GRD-02', 'REP-NUT-03', 'REP-LOC-04', 'REP-TUR-05']);
+    assert.deepEqual(r.body.reportes.map((x) => x.ref), ['REP-PAD-01', 'REP-GRD-02', 'REP-NUT-03', 'REP-LOC-04', 'REP-TUR-05', 'REP-RUT-06', 'REP-ACT-07']);
     assert.equal(r.body.ciclos.length, 3);
     assert.equal(r.body.ciclos[0], r.body.cicloVigente);
   });
 
   test('Padrón por escuela, localidad y turno cuadran con los alumnos activos reales', async () => {
     const activos = await contarActivos();
-    for (const tipo of ['padron', 'localidades', 'turnos']) {
+    for (const tipo of ['padron', 'localidades', 'turnos', 'rutas']) {
       const d = (await api('consultor', 'GET', `/reportes/${tipo}/datos`)).body;
       assert.equal(d.totales[columna(d, 'Alumnos')], activos, `${tipo}: total de alumnos`);
     }
