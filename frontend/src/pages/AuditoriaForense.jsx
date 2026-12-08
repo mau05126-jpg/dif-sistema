@@ -27,7 +27,7 @@ const ETIQUETA_ESTADO = {
 };
 const valorCampo = (campo, v) => (campo === 'estado_registro' && v ? ETIQUETA_ESTADO[v] || v : v);
 
-const TABLAS = { beneficiarios: 'Beneficiarios', documentos: 'Documentos', escuelas: 'Escuelas', usuarios: 'Usuarios', reportes_emitidos: 'Reportes' };
+const TABLAS = { beneficiarios: 'Beneficiarios', documentos: 'Documentos', escuelas: 'Escuelas', usuarios: 'Usuarios', reportes_emitidos: 'Reportes', casos: 'Casos', notas_caso: 'Notas de caso' };
 const ROLES = { admin: 'Administrador', operador: 'Operador', consultor: 'Consultor' };
 const ORIGENES = {
   formulario: 'Formulario de beneficiario',
@@ -45,6 +45,7 @@ const ORIGENES = {
   reactivacion_usuario: 'Reactivación de usuario',
   restablecer_contrasena: 'Contraseña restablecida por el Administrador',
   cambio_contrasena: 'Cambio de contraseña por el propio usuario',
+  seguimiento_caso: 'Seguimiento de casos',
 };
 
 const ETIQUETA_CAMPO = {
@@ -53,10 +54,12 @@ const ETIQUETA_CAMPO = {
   escuela_cct: 'CCT', escuela_nombre: 'Escuela', grado: 'Grado', grupo: 'Grupo', peso: 'Peso (kg)', talla: 'Talla (cm)',
   tutor_nombre: 'Nombre del tutor', tutor_curp: 'CURP del tutor', tutor_telefono: 'Teléfono del tutor', activo: 'Activo',
   estado_civil: 'Estado civil', nivel_socioeconomico: 'Nivel socioeconómico', notas: 'Notas',
-  cct: 'CCT', localidad: 'Localidad', nivel: 'Nivel', turno: 'Turno', sostenimiento: 'Sostenimiento', marginacion: 'Marginación',
+  cct: 'CCT', localidad: 'Localidad', ruta: 'Ruta', nivel: 'Nivel', turno: 'Turno', sostenimiento: 'Sostenimiento', marginacion: 'Marginación',
   cargo: 'Cargo', email: 'Correo', rol: 'Rol',
   estado_registro: 'Estado de registro',
   num_beneficiarios: 'Beneficiarios (padrón)', folio: 'Folio',
+  tipo_apoyo: 'Tipo de apoyo', estado: 'Estado del caso', prioridad: 'Prioridad', responsable: 'Responsable',
+  fecha_cierre: 'Fecha de cierre', descripcion: 'Descripción',
 };
 
 function fechaHora(valor) {
@@ -521,6 +524,11 @@ function KpiCard({ label, value, icon, iconColor, foot, footIcon, footColor, val
 // Datos del evento que no son la lista de cambios (origen, ciclo, archivo, totales de carga…).
 const DETALLES_VISIBLES = {
   origen: 'Origen',
+  operacion: 'Operación',
+  caso_id: 'Caso',
+  notasEliminadas: 'Notas eliminadas',
+  caracteres: 'Caracteres de la nota',
+  texto_sha256: 'SHA-256 del texto',
   vinculacion: 'Vinculación con el padrón',
   ciclo_escolar: 'Ciclo escolar',
   categoria: 'Categoría',
@@ -643,7 +651,7 @@ function DiffModal({ event, onClose, onNotice }) {
                       <tr key={campo} className="transition-colors hover:bg-surface-container-low">
                         <td className="bg-surface-container-lowest px-space-md py-space-sm font-semibold text-on-surface">
                           <div className="flex items-center gap-space-xs">
-                            {d.protegido && <span className="material-symbols-outlined text-[16px] text-warm-sand" title="Dato cifrado: no se guarda en claro en la bitácora">lock</span>}
+                            {d.protegido && <span className="material-symbols-outlined text-[16px] text-warm-sand" title={d.textoLibre ? 'Texto libre: en la bitácora solo queda su SHA-256' : 'Dato cifrado: no se guarda en claro en la bitácora'}>lock</span>}
                             <span>{ETIQUETA_CAMPO[campo] || campo}</span>
                           </div>
                         </td>
