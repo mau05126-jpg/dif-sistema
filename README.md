@@ -67,25 +67,35 @@ Cámbialos editando `backend/.env` (`ADMIN_EMAIL` / `ADMIN_PASSWORD`) **antes** 
 - Bitácora de notas de seguimiento por caso
 - Dashboard con conteos y casos recientes
 
-## Filtros territoriales (criterio de "ruta")
+## Filtros territoriales: ruta, localidad y turno
 
-El cronograma del anteproyecto (Octubre, semana 3) menciona "filtros por ruta, turno y estado". Se revisaron las fuentes oficiales disponibles y **ninguna contiene el concepto de ruta**:
-
-- Padrón DIFEM en Excel (hojas *Menores*, *Escuelas*, *Entregas*, *Recibo*, *Concentrado Mensual*, *Registro Diario*): sin columna ni etiqueta de ruta.
-- Base de datos (`escuelas`, `beneficiarios`): sin campo de ruta.
-
-Para no inventar datos, el sistema organiza la cobertura territorial con los filtros que sí tienen respaldo en el padrón:
+El padrón DIFEM no trae el dato de *ruta*. Por eso el sistema guarda la **ruta de distribución** en `escuelas.ruta` (opcional, hasta 50 caracteres, en mayúsculas). La captura el personal en **Escuelas → Alta/Edición de plantel**, y cada cambio queda en la auditoría. Las cargas del padrón no la sobrescriben. La columna y su índice se crean al arrancar la API con una migración idempotente (`migrarRutaEscuelas` en `backend/src/db/database.js`).
 
 | Filtro | Dónde |
 |---|---|
+| Ruta (y "sin ruta") | Escuelas, Búsqueda Avanzada, reportes REP-RUT-06 y REP-PAD-01 (columna Ruta) |
 | Localidad | Búsqueda Avanzada, Escuelas, reporte REP-LOC-04 |
-| Turno | Búsqueda Avanzada, reporte REP-TUR-05 |
+| Turno | Escuelas, Búsqueda Avanzada, reporte REP-TUR-05 |
 | Estado de registro y estatus | Beneficiarios, Búsqueda Avanzada |
 | CCT / nombre de escuela | Escuelas, Beneficiarios, Búsqueda Avanzada |
 
-**Ajuste propuesto al anteproyecto:** "Implementación de filtros por localidad, turno y estado".
+## Exportaciones y reportes por periodo
 
-Si el DIF llegara a proporcionar un catálogo oficial de rutas de distribución (qué planteles atiende cada ruta), se agregaría un campo opcional `escuelas.ruta` con su filtro y reporte. Ese cambio requiere modificar el esquema y capturar la ruta de los 180 planteles.
+- **Listados nominales en PDF y Excel (.xlsx):** Beneficiarios (`POST /api/beneficiarios/exportar`), Búsqueda Avanzada (`POST /api/beneficiarios/busqueda/exportar`), catálogo de Escuelas (`POST /api/escuelas/exportar`) y lista nominal por plantel (`POST /api/escuelas/:cct/alumnos/exportar`). Cada archivo se emite con folio (`LST-…`) y SHA-256, queda en `reportes_emitidos` y en la auditoría, y se vuelve a descargar desde el histórico de Reportes Oficiales.
+- **Reportes por ciclo y por periodo:** todos los reportes aceptan `ciclo`. Los marcados con `porPeriodo` (padrón, turnos, rutas y actividad) también aceptan `fecha_inicio` / `fecha_fin` (AAAA-MM-DD, ambas incluidas; si solo llega una, la otra se toma del inicio o del fin del ciclo). REP-ACT-07 muestra altas, expedientes, evidencias y bajas del periodo.
+- **Indicadores:** en el Dashboard, *Expedientes pendientes* = alumnos activos en `preregistro` + `registro_completo`, con el mismo criterio de `estado_registro` que la cobertura documental.
+
+## Respaldos cifrados
+
+Los respaldos (`mysqldump`) se guardan cifrados con AES-256-GCM, usando una llave **exclusiva para respaldos** (distinta de `CIFRADO_LLAVE`):
+
+```bash
+cd backend
+npm run respaldo:cifrar -- <respaldo.sql> --llave <ruta\llave_respaldos.txt> [--crear-llave]
+npm run respaldo:descifrar -- <respaldo.sql.enc> --llave <ruta\llave_respaldos.txt> --salida <destino.sql>
+```
+
+Borre el `.sql` en claro después de cifrarlo. Guarde las llaves **fuera** de la carpeta de respaldos y del repositorio (de preferencia en un medio externo o en un gestor de contraseñas). Si se pierde la llave, el respaldo no se puede recuperar.
 
 ## Notas para producción
 
