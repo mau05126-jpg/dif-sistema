@@ -8,6 +8,8 @@
     "dev": "node --watch-path=./src src/server.js",
     "start": "node src/server.js",
     "db:fechas-curp": "node src/scripts/completarFechaNacimientoCurp.js",
+    "respaldo:cifrar": "node src/scripts/respaldoCifrado.js cifrar",
+    "respaldo:descifrar": "node src/scripts/respaldoCifrado.js descifrar",
     "test": "node --test --experimental-test-module-mocks --test-concurrency=1 \"tests/*.test.mjs\""
   },
   "dependencies": {
