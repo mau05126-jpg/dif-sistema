@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PDFParse } from 'pdf-parse';
@@ -12,6 +13,9 @@ import { createWorker } from 'tesseract.js';
 // Los datos del idioma español se descargan una sola vez a backend/.cache/tesseract.
 
 const CACHE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.cache/tesseract');
+// tesseract.js no crea la carpeta: si falta, la escritura de la caché falla en silencio
+// y el idioma (~15 MB) se vuelve a descargar en CADA análisis (más de 2 minutos).
+fs.mkdirSync(CACHE_DIR, { recursive: true });
 const ANCHO_PX = 2400;
 
 // Un OCR a la vez: cada reconocimiento usa cerca de 150 MB; en paralelo saturaría
@@ -36,6 +40,21 @@ function aLineas(data) {
     }
   }
   return lineas;
+}
+
+/**
+ * Deja descargados en caché los datos del español al arrancar la API, para que el
+ * primer PDF que se suba no tenga que esperar la descarga. Va en la misma cola que
+ * los análisis, así que nunca corre en paralelo con uno.
+ */
+export function precalentarOcr() {
+  if (fs.existsSync(path.join(CACHE_DIR, 'spa.traineddata'))) return Promise.resolve();
+  return enSerie(async () => {
+    const t0 = Date.now();
+    const worker = await createWorker('spa', 1, { cachePath: CACHE_DIR });
+    await worker.terminate().catch(() => {});
+    console.log(`[dif] OCR listo: idioma español en caché (${Math.round((Date.now() - t0) / 1000)} s)`);
+  }).catch((err) => console.warn('[dif] No se pudo precargar el OCR:', err.message));
 }
 
 /**

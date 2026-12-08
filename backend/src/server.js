@@ -18,6 +18,7 @@ import auditoriaRoutes from './routes/auditoria.js';
 import usuariosRoutes from './routes/usuarios.js';
 import cargaEntregaRoutes from './routes/cargaEntrega.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
+import { precalentarOcr } from './services/ocrPdf.js';
 
 const app = express();
 
@@ -62,6 +63,7 @@ const REINTENTOS_PUERTO = 10;
 function escuchar(intento = 1) {
   const servidor = app.listen(PORT, () => {
     console.log(`[dif] API escuchando en http://localhost:${PORT}`);
+    precalentarOcr(); // en segundo plano: no retrasa el arranque
   });
   servidor.on('error', (err) => {
     if (err.code === 'EADDRINUSE' && intento < REINTENTOS_PUERTO) {
