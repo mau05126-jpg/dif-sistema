@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AppLayout from '../components/AppLayout.jsx';
 import client from '../api/client.js';
 import { formatoTamano } from '../components/VisorDocumento.jsx';
@@ -73,7 +73,10 @@ function Metrica({ etiqueta, valor, detalle, icono, color = 'text-primary', deta
   );
 }
 
-function VistaPrevia({ tipo, ciclo, onClose }) {
+// "AAAA-MM-DD" → "DD/MM/AAAA".
+const fechaCorta = (iso) => (iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : '');
+
+function VistaPrevia({ tipo, ciclo, periodo, onClose }) {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState('');
   const cerrarRef = useRef(null);
@@ -83,13 +86,13 @@ function VistaPrevia({ tipo, ciclo, onClose }) {
   useEffect(() => {
     let activo = true;
     client
-      .get(`/reportes/${tipo}/datos`, { params: { ciclo: ciclo || undefined } })
+      .get(`/reportes/${tipo}/datos`, { params: { ciclo: ciclo || undefined, ...periodo } })
       .then((res) => activo && setDatos(res.data))
       .catch((err) => activo && setError(err.response?.data?.error || 'No se pudo cargar la vista previa.'));
     return () => {
       activo = false;
     };
-  }, [tipo, ciclo]);
+  }, [tipo, ciclo, periodo]);
 
   useEffect(() => {
     const anterior = document.activeElement;
@@ -201,6 +204,15 @@ export default function ReportesOficiales() {
   // Ciclo escolar de consulta y emisión ('' = el vigente). Cambia el avance del
   // expediente en los reportes marcados "porCiclo"; la matrícula es siempre la vigente.
   const [ciclo, setCiclo] = useState('');
+  // Periodo opcional (rango de fechas) dentro del ciclo: acota el expediente entregado
+  // y la actividad de los reportes marcados "porPeriodo". Vacío = todo el ciclo.
+  const [fechaInicio, setFechaInicio] = useState('');
+  const [fechaFin, setFechaFin] = useState('');
+  const periodoInvalido = Boolean(fechaInicio && fechaFin && fechaInicio > fechaFin);
+  const periodo = useMemo(
+    () => (periodoInvalido ? {} : { fecha_inicio: fechaInicio || undefined, fecha_fin: fechaFin || undefined }),
+    [fechaInicio, fechaFin, periodoInvalido]
+  );
   const [toast, setToast] = useState({ visible: false, titulo: '', desc: '', error: false });
   const timerToast = useRef(null);
 
@@ -213,13 +225,13 @@ export default function ReportesOficiales() {
 
   const cargarCatalogo = useCallback(() => {
     client
-      .get('/reportes', { params: { ciclo: ciclo || undefined } })
+      .get('/reportes', { params: { ciclo: ciclo || undefined, ...periodo } })
       .then((res) => {
         setCatalogo(res.data);
         setErrorCatalogo('');
       })
       .catch((err) => setErrorCatalogo(err.response?.data?.error || 'No se pudo cargar el catálogo de reportes.'));
-  }, [ciclo]);
+  }, [ciclo, periodo]);
 
   const cargarHistorial = useCallback(() => {
     setCargandoHistorial(true);
@@ -248,7 +260,11 @@ export default function ReportesOficiales() {
     setGenerando(`${reporte.tipo}:${formato}`);
     mostrarToast(`Generando ${FORMATOS[formato].etiqueta}: ${reporte.titulo}`, 'Consultando el padrón y calculando el sello SHA-256…');
     try {
-      const { data: emitido } = await client.post(`/reportes/${reporte.tipo}`, { formato, ciclo: ciclo || undefined });
+      const { data: emitido } = await client.post(`/reportes/${reporte.tipo}`, {
+        formato,
+        ciclo: ciclo || undefined,
+        ...(reporte.porPeriodo ? periodo : {}),
+      });
       setUltimo(emitido);
       if (await descargar(emitido)) {
         mostrarToast(`${emitido.folio} emitido`, `${FORMATOS[formato].etiqueta} de ${formatoTamano(emitido.tamano_bytes)} · descarga iniciada.`);
@@ -301,7 +317,7 @@ export default function ReportesOficiales() {
               </p>
             </div>
 
-            <div className="flex items-center gap-space-xs rounded-lg bg-surface-container-low px-space-md py-space-sm shadow-inner">
+            <div className="flex flex-wrap items-center gap-space-xs rounded-lg bg-surface-container-low px-space-md py-space-sm shadow-inner">
               <span className="material-symbols-outlined text-[20px] text-warm-sand">calendar_month</span>
               <div className="flex flex-col">
                 <label htmlFor="ciclo-reporte" className="font-label-sm text-label-sm uppercase text-on-surface-variant">
@@ -321,8 +337,57 @@ export default function ReportesOficiales() {
                   ))}
                 </select>
               </div>
+              <span className="mx-space-xs hidden h-8 w-px bg-border-subtle sm:block" />
+              <div className="flex flex-col">
+                <span className="font-label-sm text-label-sm uppercase text-on-surface-variant">Periodo (opcional)</span>
+                <div className="flex flex-wrap items-center gap-1">
+                  <input
+                    type="date"
+                    aria-label="Fecha de inicio del periodo"
+                    value={fechaInicio}
+                    onChange={(e) => setFechaInicio(e.target.value)}
+                    className="rounded bg-pure-white px-1 font-label-md text-label-md text-primary outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  />
+                  <span className="text-on-surface-variant">a</span>
+                  <input
+                    type="date"
+                    aria-label="Fecha de fin del periodo"
+                    value={fechaFin}
+                    onChange={(e) => setFechaFin(e.target.value)}
+                    className="rounded bg-pure-white px-1 font-label-md text-label-md text-primary outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  />
+                  {(fechaInicio || fechaFin) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFechaInicio('');
+                        setFechaFin('');
+                      }}
+                      title="Quitar el periodo (todo el ciclo)"
+                      className="flex items-center rounded p-0.5 text-on-surface-variant hover:text-primary"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">close</span>
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
           </div>
+          {periodoInvalido && (
+            <p role="alert" className="relative z-10 mt-space-md rounded-lg bg-error-container px-space-md py-space-sm font-body-sm text-body-sm text-on-error-container">
+              La fecha de inicio debe ser anterior o igual a la fecha de fin.
+            </p>
+          )}
+          {catalogo?.periodo && (
+            <p role="status" className="relative z-10 mt-space-md flex items-start gap-space-xs rounded-lg bg-surface-container-low px-space-md py-space-sm font-body-sm text-body-sm text-on-surface">
+              <span className="material-symbols-outlined text-[18px] text-primary">date_range</span>
+              <span>
+                Periodo del <strong>{fechaCorta(catalogo.periodo.inicio)}</strong> al <strong>{fechaCorta(catalogo.periodo.fin)}</strong>: en los
+                reportes marcados con periodo, el expediente cuenta solo si se entregó en esas fechas y la actividad se calcula en
+                ese rango. La matrícula sigue siendo el corte vigente. El periodo queda impreso en el archivo emitido.
+              </span>
+            </p>
+          )}
           {esHistorico && (
             <p role="status" className="relative z-10 mt-space-md flex items-start gap-space-xs rounded-lg bg-warm-sand/15 px-space-md py-space-sm font-body-sm text-body-sm text-on-surface">
               <span className="material-symbols-outlined text-[18px] text-warm-sand">history</span>
@@ -428,6 +493,11 @@ export default function ReportesOficiales() {
                     >
                       {reporte.porCiclo ? `Expediente del ciclo ${catalogo.ciclo}` : 'Corte vigente'}
                     </span>
+                    {reporte.porPeriodo && catalogo.periodo && (
+                      <span className="rounded bg-primary/10 px-space-xs py-0.5 font-label-sm text-[11px] font-semibold text-primary">
+                        {fechaCorta(catalogo.periodo.inicio)} – {fechaCorta(catalogo.periodo.fin)}
+                      </span>
+                    )}
                   </div>
                 </div>
                 <h2 className="mb-space-xs font-headline-sm text-headline-sm text-primary">{reporte.titulo}</h2>
@@ -543,7 +613,8 @@ export default function ReportesOficiales() {
                         <div className="flex flex-col">
                           <span className="font-label-md text-label-md font-bold text-primary">{row.folio}</span>
                           <span className="text-on-surface-variant">
-                            {row.titulo} · ciclo {row.ciclo_escolar} · {num(row.filas)} filas
+                            {row.titulo} · ciclo {row.ciclo_escolar}
+                            {row.fecha_inicio ? ` · periodo ${fechaCorta(row.fecha_inicio)}–${fechaCorta(row.fecha_fin)}` : ''} · {num(row.filas)} filas
                           </span>
                         </div>
                       </td>
@@ -620,7 +691,7 @@ export default function ReportesOficiales() {
         </div>
       </div>
 
-      {vistaPrevia && <VistaPrevia tipo={vistaPrevia} ciclo={ciclo} onClose={() => setVistaPrevia(null)} />}
+      {vistaPrevia && <VistaPrevia tipo={vistaPrevia} ciclo={ciclo} periodo={catalogo?.reportes?.find((r) => r.tipo === vistaPrevia)?.porPeriodo ? periodo : undefined} onClose={() => setVistaPrevia(null)} />}
 
       {/* Aviso flotante */}
       <div

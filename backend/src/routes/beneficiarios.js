@@ -8,6 +8,7 @@ import * as docs from '../controllers/documentosController.js';
 import { registrarDesdePdf } from '../controllers/registroPdfController.js';
 import { editarFicha, registrarManual } from '../controllers/registroManualController.js';
 import { buscar, opciones } from '../controllers/busquedaController.js';
+import * as exportar from '../controllers/exportacionesController.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -16,6 +17,9 @@ router.get('/', asyncHandler(ctrl.list));
 // Búsqueda Avanzada (antes de '/:id' para que no se lea "busqueda" como un id).
 router.get('/busqueda', asyncHandler(buscar));
 router.get('/busqueda/opciones', asyncHandler(opciones));
+// Exportación real a PDF / XLSX (emitida con folio y SHA-256): listado y Búsqueda Avanzada.
+router.post('/exportar', asyncHandler(exportar.beneficiarios));
+router.post('/busqueda/exportar', asyncHandler(exportar.busqueda));
 router.get('/:id', asyncHandler(ctrl.get));
 router.get('/:id/casos', asyncHandler(ctrl.casosDeBeneficiario));
 router.get('/:id/documentos', asyncHandler(docs.listarDeBeneficiario));

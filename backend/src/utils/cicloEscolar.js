@@ -38,3 +38,40 @@ export function validarCiclo(valor, hoy = new Date()) {
   }
   return { ciclo };
 }
+
+// ---- Periodo (rango de fechas) para reportes ----
+
+const ISO = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** Fecha AAAA-MM-DD que existe en el calendario. */
+function fechaIsoValida(valor) {
+  const m = ISO.exec(valor);
+  if (!m) return false;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3];
+}
+
+/** Primer y último día de un ciclo escolar "AAAA-AAAA" (1 de agosto – 31 de julio). */
+export function rangoDeCiclo(ciclo) {
+  const [inicio, fin] = ciclo.split('-');
+  return { inicio: `${inicio}-08-01`, fin: `${fin}-07-31` };
+}
+
+/**
+ * Periodo opcional de un reporte: fecha_inicio y fecha_fin (AAAA-MM-DD, ambas
+ * incluidas). Sin ninguna de las dos → { periodo: null } (todo el ciclo). Si llega
+ * solo una, la otra se completa con el inicio o el fin del ciclo consultado.
+ */
+export function validarPeriodo(fechaInicio, fechaFin, ciclo) {
+  const inicio = String(fechaInicio || '').trim();
+  const fin = String(fechaFin || '').trim();
+  if (!inicio && !fin) return { periodo: null };
+  for (const [campo, valor] of [['fecha_inicio', inicio], ['fecha_fin', fin]]) {
+    if (valor && !fechaIsoValida(valor)) return { error: `${campo}: use una fecha válida AAAA-MM-DD` };
+  }
+  const rango = rangoDeCiclo(ciclo);
+  const periodo = { inicio: inicio || rango.inicio, fin: fin || rango.fin };
+  if (periodo.inicio > periodo.fin) return { error: 'fecha_inicio: debe ser anterior o igual a fecha_fin' };
+  if (periodo.inicio < '2000-01-01' || periodo.fin > '2100-12-31') return { error: 'fecha_inicio: periodo fuera de rango' };
+  return { periodo };
+}

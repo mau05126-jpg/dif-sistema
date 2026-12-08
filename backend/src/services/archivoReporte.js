@@ -24,13 +24,18 @@ function fechaHora(d) {
 
 function textoCelda(valor, tipo) {
   if (valor === '' || valor === null || valor === undefined) return '';
+  // Texto en una columna numérica (p. ej. "TOTAL" en la columna No.): se imprime tal cual.
+  if (typeof valor === 'string' && Number.isNaN(Number(valor))) return valor;
   if (tipo === 'numero') return Number(valor).toLocaleString('es-MX');
   if (tipo === 'porcentaje') return `${(Number(valor) * 100).toFixed(1)}%`;
   return String(valor);
 }
 
+const fechaCorta = (iso) => iso.split('-').reverse().join('/');
+
 function lineaEmision(meta) {
-  return `Folio ${meta.folio} · Ciclo escolar ${meta.ciclo} · Corte al ${fechaHora(meta.fecha)} · Emitió: ${meta.autor} (${ROLES[meta.rol] || meta.rol})`;
+  const periodo = meta.periodo ? ` · Periodo del ${fechaCorta(meta.periodo.inicio)} al ${fechaCorta(meta.periodo.fin)}` : '';
+  return `Folio ${meta.folio} · Ciclo escolar ${meta.ciclo}${periodo} · Corte al ${fechaHora(meta.fecha)} · Emitió: ${meta.autor} (${ROLES[meta.rol] || meta.rol})`;
 }
 
 export async function generarXlsx(reporte, datos, meta) {
@@ -55,6 +60,7 @@ export async function generarXlsx(reporte, datos, meta) {
   encabezado(INSTITUCION, { bold: true, size: 12, color: { argb: 'FF69002D' } });
   encabezado(`${reporte.titulo} (${reporte.ref})`, { bold: true, size: 14 });
   encabezado(lineaEmision(meta), { size: 9, color: { argb: 'FF5A5A5A' } });
+  if (meta.subtitulo) encabezado(meta.subtitulo, { size: 9, italic: true, color: { argb: 'FF5A5A5A' } });
   hoja.addRow([]);
 
   const cab = hoja.addRow(reporte.columnas.map((c) => c.titulo));
@@ -114,6 +120,7 @@ export function generarPdf(reporte, datos, meta) {
     doc.font('Helvetica-Bold').fontSize(16).fillColor('#1B1C1C').text(reporte.titulo, { width: ancho });
     doc.moveDown(0.2);
     doc.font('Helvetica').fontSize(8.5).fillColor(GRIS).text(lineaEmision(meta), { width: ancho });
+    if (meta.subtitulo) doc.font('Helvetica-Oblique').fontSize(8.5).fillColor(GRIS).text(meta.subtitulo, { width: ancho });
     doc.moveDown(0.4);
     doc.moveTo(izq, doc.y).lineTo(izq + ancho, doc.y).lineWidth(1).strokeColor(ARENA).stroke();
     doc.moveDown(0.6);

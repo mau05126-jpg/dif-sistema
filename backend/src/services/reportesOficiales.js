@@ -1,6 +1,6 @@
 import pool from '../db/database.js';
 import { DOCUMENTOS_PADRON } from '../catalogos/tiposDocumento.js';
-import { cicloEscolarDe } from '../utils/cicloEscolar.js';
+import { cicloEscolarDe, rangoDeCiclo } from '../utils/cicloEscolar.js';
 
 // Catálogo de Reportes Oficiales. Cada reporte consulta el padrón real en MySQL
 // (beneficiarios activos + catálogo de escuelas) en el momento de emitirse: la
@@ -27,40 +27,57 @@ function notaCiclo(ciclo) {
     : `Ciclo histórico ${ciclo}: el expediente es el archivado en ese ciclo; la matrícula, el turno y el plantel son el corte vigente del padrón (el sistema no conserva matrícula por ciclo).`;
 }
 
-// Expediente Integral activo del alumno `b` en el ciclo (un parámetro: el ciclo).
-const CON_EXPEDIENTE = `EXISTS (SELECT 1 FROM documentos d
-   WHERE d.beneficiario_id = b.id AND d.categoria = '${DOCUMENTOS_PADRON[0].clave}'
-     AND d.ciclo_escolar = ? AND d.activo = 1)`;
+// Periodo opcional (rango de fechas, ambas incluidas) sobre una columna DATETIME.
+const EN_PERIODO = (columna) => `${columna} >= ? AND ${columna} < DATE_ADD(?, INTERVAL 1 DAY)`;
+const fechaCorta = (iso) => iso.split('-').reverse().join('/');
+const textoPeriodo = (p) => `del ${fechaCorta(p.inicio)} al ${fechaCorta(p.fin)}`;
 
-async function padron(ciclo) {
+// Expediente Integral activo del alumno `b` en el ciclo; con periodo, además entregado
+// (documentos.creado_en) dentro del rango. Devuelve { sql, params }.
+function conExpediente(ciclo, periodo) {
+  return {
+    sql: `EXISTS (SELECT 1 FROM documentos d
+     WHERE d.beneficiario_id = b.id AND d.categoria = '${DOCUMENTOS_PADRON[0].clave}'
+       AND d.ciclo_escolar = ? AND d.activo = 1${periodo ? ` AND ${EN_PERIODO('d.creado_en')}` : ''})`,
+    params: periodo ? [ciclo, periodo.inicio, periodo.fin] : [ciclo],
+  };
+}
+
+const notaExpediente = (ciclo, periodo) =>
+  periodo
+    ? `Con expediente: alumnos con Expediente Integral del ciclo ${ciclo} entregado ${textoPeriodo(periodo)}.`
+    : `Con expediente: alumnos con Expediente Integral activo en el ciclo ${ciclo}.`;
+
+async function padron(ciclo, periodo = null) {
+  const exp = conExpediente(ciclo, periodo);
   const [filas] = await pool.query(
-    `SELECT e.cct, e.nombre, e.localidad, e.nivel, e.turno,
+    `SELECT e.cct, e.nombre, e.localidad, e.ruta, e.nivel, e.turno,
             COUNT(b.id) AS alumnos,
             COALESCE(SUM(b.curp_hash IS NOT NULL), 0) AS curp_completa,
-            COALESCE(SUM(${CON_EXPEDIENTE}), 0) AS con_expediente
+            COALESCE(SUM(${exp.sql}), 0) AS con_expediente
        FROM escuelas e
        LEFT JOIN beneficiarios b ON b.escuela_cct = e.cct AND b.activo = 1
       GROUP BY e.cct
       ORDER BY e.localidad, e.nombre`,
-    [ciclo]
+    exp.params
   );
   const [[{ sinPlantel }]] = await pool.query(
     `SELECT COUNT(*) AS sinPlantel FROM beneficiarios b
       WHERE b.activo = 1 AND NOT EXISTS (SELECT 1 FROM escuelas e WHERE e.cct = b.escuela_cct)`
   );
-  const datos = filas.map((f) => [f.cct, f.nombre, f.localidad, f.nivel, f.turno, n(f.alumnos), n(f.curp_completa), n(f.con_expediente)]);
+  const datos = filas.map((f) => [f.cct, f.nombre, f.localidad, f.ruta || '', f.nivel, f.turno, n(f.alumnos), n(f.curp_completa), n(f.con_expediente)]);
   const suma = (i) => datos.reduce((s, f) => s + f[i], 0);
-  const alumnos = suma(5);
-  const conAlumnos = datos.filter((f) => f[5] > 0).length;
+  const alumnos = suma(6);
+  const conAlumnos = datos.filter((f) => f[6] > 0).length;
   const notas = [
-    `Expediente: alumnos con Formato de Registro activo en el ciclo ${ciclo}.`,
+    notaExpediente(ciclo, periodo),
     'Con CURP: alumnos con CURP capturada (se guarda cifrada; no implica validación ante RENAPO).',
   ];
   if (n(sinPlantel)) notas.push(`${n(sinPlantel)} alumnos activos tienen un CCT que no está en el catálogo de escuelas y no aparecen en este desglose.`);
   if (notaCiclo(ciclo)) notas.push(notaCiclo(ciclo));
   return {
     filas: datos,
-    totales: ['TOTAL', `${datos.length} planteles`, '', '', '', alumnos, suma(6), suma(7)],
+    totales: ['TOTAL', `${datos.length} planteles`, '', '', '', '', alumnos, suma(7), suma(8)],
     notas,
     indicador: { etiqueta: 'Matrícula registrada', valor: `${alumnos.toLocaleString('es-MX')} alumnos`, detalle: `${conAlumnos} de ${datos.length} planteles con alumnos` },
   };
@@ -155,7 +172,8 @@ async function localidades() {
 
 // Concentrado por turno: los turnos son los registrados en el catálogo de escuelas
 // (Matutino, Vespertino, Tiempo Completo…); un plantel sin turno cuenta como "Sin turno".
-async function turnos(ciclo) {
+async function turnos(ciclo, periodo = null) {
+  const exp = conExpediente(ciclo, periodo);
   const [filas] = await pool.query(
     // Alias distinto de la columna (turno_escolar): en ORDER BY, "turno" se resolvería
     // como e.turno y chocaría con ONLY_FULL_GROUP_BY.
@@ -164,12 +182,12 @@ async function turnos(ciclo) {
             COUNT(b.id) AS alumnos,
             COALESCE(SUM(b.genero = 'Femenino'), 0) AS mujeres,
             COALESCE(SUM(b.genero = 'Masculino'), 0) AS hombres,
-            COALESCE(SUM(b.id IS NOT NULL AND ${CON_EXPEDIENTE}), 0) AS con_expediente
+            COALESCE(SUM(b.id IS NOT NULL AND ${exp.sql}), 0) AS con_expediente
        FROM escuelas e
        LEFT JOIN beneficiarios b ON b.escuela_cct = e.cct AND b.activo = 1
       GROUP BY 1
       ORDER BY turno_escolar = 'Sin turno', alumnos DESC, turno_escolar`,
-    [ciclo]
+    exp.params
   );
   const total = filas.reduce((s, f) => s + n(f.alumnos), 0);
   const datos = filas.map((f) => [
@@ -177,21 +195,106 @@ async function turnos(ciclo) {
     fraccion(n(f.con_expediente), n(f.alumnos)), fraccion(n(f.alumnos), total),
   ]);
   const suma = (i) => datos.reduce((s, f) => s + f[i], 0);
-  const conExpediente = suma(5);
+  const totalConExpediente = suma(5);
   const notas = [
     'Turno según el catálogo de escuelas cargado del padrón DIFEM (o capturado en el alta del plantel).',
-    `Con expediente: alumnos con Expediente Integral activo en el ciclo ${ciclo}.`,
+    notaExpediente(ciclo, periodo),
   ];
   if (notaCiclo(ciclo)) notas.push(notaCiclo(ciclo));
   const principal = datos[0];
   return {
     filas: datos,
-    totales: [`TOTAL (${datos.length} turnos)`, suma(1), total, suma(3), suma(4), conExpediente, fraccion(conExpediente, total), total ? 1 : 0],
+    totales: [`TOTAL (${datos.length} turnos)`, suma(1), total, suma(3), suma(4), totalConExpediente, fraccion(totalConExpediente, total), total ? 1 : 0],
     notas,
     indicador: {
       etiqueta: 'Turnos atendidos',
       valor: `${datos.length} turno${datos.length === 1 ? '' : 's'}`,
       detalle: principal ? `${principal[0]}: ${(principal[7] * 100).toFixed(1)}% de la matrícula` : 'Sin planteles',
+    },
+  };
+}
+
+// Concentrado por ruta de distribución (escuelas.ruta, capturada en Escuelas); un
+// plantel sin ruta asignada cuenta como "Sin ruta".
+async function rutas(ciclo, periodo = null) {
+  const exp = conExpediente(ciclo, periodo);
+  const [filas] = await pool.query(
+    `SELECT COALESCE(NULLIF(TRIM(e.ruta), ''), 'Sin ruta') AS ruta_distribucion,
+            COUNT(DISTINCT e.cct) AS planteles,
+            COUNT(DISTINCT e.localidad) AS localidades,
+            COUNT(b.id) AS alumnos,
+            COALESCE(SUM(b.id IS NOT NULL AND ${exp.sql}), 0) AS con_expediente
+       FROM escuelas e
+       LEFT JOIN beneficiarios b ON b.escuela_cct = e.cct AND b.activo = 1
+      GROUP BY 1
+      ORDER BY ruta_distribucion = 'Sin ruta', ruta_distribucion`,
+    exp.params
+  );
+  const total = filas.reduce((s, f) => s + n(f.alumnos), 0);
+  const datos = filas.map((f) => [
+    f.ruta_distribucion, n(f.planteles), n(f.localidades), n(f.alumnos), n(f.con_expediente),
+    fraccion(n(f.con_expediente), n(f.alumnos)), fraccion(n(f.alumnos), total),
+  ]);
+  const suma = (i) => datos.reduce((s, f) => s + f[i], 0);
+  const conExp = suma(4);
+  const sinRuta = datos.find((f) => f[0] === 'Sin ruta');
+  const notas = [
+    'Ruta de distribución capturada en el catálogo de Escuelas (no viene en el padrón DIFEM).',
+    notaExpediente(ciclo, periodo),
+  ];
+  if (sinRuta) notas.push(`${sinRuta[1]} plantel(es) aún no tienen ruta asignada.`);
+  if (notaCiclo(ciclo)) notas.push(notaCiclo(ciclo));
+  const conRuta = datos.filter((f) => f[0] !== 'Sin ruta').length;
+  return {
+    filas: datos,
+    totales: [`TOTAL (${conRuta} rutas)`, suma(1), '', total, conExp, fraccion(conExp, total), total ? 1 : 0],
+    notas,
+    indicador: {
+      etiqueta: 'Rutas de distribución',
+      valor: `${conRuta} ruta${conRuta === 1 ? '' : 's'}`,
+      detalle: sinRuta ? `${sinRuta[1]} planteles sin ruta` : 'Todos los planteles con ruta',
+    },
+  };
+}
+
+// Actividad del periodo por plantel: altas, expedientes recibidos, evidencias del
+// plantel y bajas. Sin periodo explícito se usa el ciclo completo (agosto–julio).
+async function actividad(ciclo, periodo = null) {
+  const rango = periodo || rangoDeCiclo(ciclo);
+  const p = [rango.inicio, rango.fin];
+  const [filas] = await pool.query(
+    `SELECT e.cct, e.nombre, e.localidad, e.ruta, e.turno,
+            (SELECT COUNT(*) FROM beneficiarios b
+              WHERE b.escuela_cct = e.cct AND ${EN_PERIODO('b.creado_en')}) AS altas,
+            (SELECT COUNT(*) FROM documentos d JOIN beneficiarios b ON b.id = d.beneficiario_id
+              WHERE COALESCE(d.escuela_cct, b.escuela_cct) = e.cct AND d.categoria = '${DOCUMENTOS_PADRON[0].clave}'
+                AND d.activo = 1 AND ${EN_PERIODO('d.creado_en')}) AS expedientes,
+            (SELECT COUNT(*) FROM documentos d
+              WHERE d.escuela_cct = e.cct AND d.beneficiario_id IS NULL AND d.activo = 1
+                AND ${EN_PERIODO('d.creado_en')}) AS evidencias,
+            (SELECT COUNT(*) FROM auditoria a JOIN beneficiarios b ON b.id = a.registro_id
+              WHERE a.tabla_afectada = 'beneficiarios' AND a.accion = 'BAJA' AND b.escuela_cct = e.cct
+                AND ${EN_PERIODO('a.fecha')}) AS bajas
+       FROM escuelas e
+     HAVING altas + expedientes + evidencias + bajas > 0
+      ORDER BY e.localidad, e.nombre`,
+    [...p, ...p, ...p, ...p]
+  );
+  const datos = filas.map((f) => [f.cct, f.nombre, f.localidad, f.ruta || '', f.turno, n(f.altas), n(f.expedientes), n(f.evidencias), n(f.bajas)]);
+  const suma = (i) => datos.reduce((s, f) => s + f[i], 0);
+  return {
+    filas: datos,
+    totales: ['TOTAL', `${datos.length} planteles con actividad`, '', '', '', suma(5), suma(6), suma(7), suma(8)],
+    notas: [
+      `Periodo ${textoPeriodo(rango)}${periodo ? '' : ` (ciclo escolar ${ciclo} completo)`}.`,
+      'Altas: alumnos dados de alta en el sistema en el periodo (padrón, registro manual o por PDF), según su plantel actual.',
+      'Expedientes: Expedientes Integrales vigentes recibidos en el periodo; evidencias: documentos del plantel (recepción, actas CEAP, fotografías).',
+      'Bajas: bajas lógicas registradas en la bitácora de auditoría dentro del periodo.',
+    ],
+    indicador: {
+      etiqueta: 'Expedientes recibidos',
+      valor: `${suma(6).toLocaleString('es-MX')} expedientes`,
+      detalle: `${datos.length} planteles con actividad ${textoPeriodo(rango)}`,
     },
   };
 }
@@ -203,13 +306,15 @@ export const REPORTES = [
     prefijo: 'REP-PAD',
     icono: 'insert_chart',
     titulo: 'Padrón de Beneficiarios por Plantel Educativo',
-    descripcion: 'Alumnos activos por CCT con localidad, nivel y turno, CURP capturada y avance del expediente digital del ciclo elegido.',
+    descripcion: 'Alumnos activos por CCT con localidad, ruta, nivel y turno, CURP capturada y avance del expediente digital del ciclo (y periodo) elegido.',
     horizontal: true,
     porCiclo: true,
+    porPeriodo: true,
     columnas: [
       { titulo: 'CCT', tipo: 'texto', ancho: 12 },
       { titulo: 'Escuela', tipo: 'texto', ancho: 30 },
-      { titulo: 'Localidad', tipo: 'texto', ancho: 24 },
+      { titulo: 'Localidad', tipo: 'texto', ancho: 22 },
+      { titulo: 'Ruta', tipo: 'texto', ancho: 9 },
       { titulo: 'Nivel', tipo: 'texto', ancho: 11 },
       { titulo: 'Turno', tipo: 'texto', ancho: 11 },
       { titulo: 'Alumnos', tipo: 'numero', ancho: 9 },
@@ -276,8 +381,9 @@ export const REPORTES = [
     prefijo: 'REP-TUR',
     icono: 'schedule',
     titulo: 'Concentrado de Matrícula por Turno',
-    descripcion: 'Planteles y alumnos activos por turno escolar, con desglose por sexo y avance del expediente digital del ciclo elegido.',
+    descripcion: 'Planteles y alumnos activos por turno escolar, con desglose por sexo y avance del expediente digital del ciclo (y periodo) elegido.',
     porCiclo: true,
+    porPeriodo: true,
     columnas: [
       { titulo: 'Turno', tipo: 'texto', ancho: 16 },
       { titulo: 'Planteles', tipo: 'numero', ancho: 10 },
@@ -289,6 +395,49 @@ export const REPORTES = [
       { titulo: '% del padrón', tipo: 'porcentaje', ancho: 12 },
     ],
     consultar: turnos,
+  },
+  {
+    tipo: 'rutas',
+    ref: 'REP-RUT-06',
+    prefijo: 'REP-RUT',
+    icono: 'route',
+    titulo: 'Concentrado de Cobertura por Ruta de Distribución',
+    descripcion: 'Planteles, localidades y alumnos activos por ruta de distribución, con avance del expediente digital del ciclo (y periodo) elegido.',
+    porCiclo: true,
+    porPeriodo: true,
+    columnas: [
+      { titulo: 'Ruta', tipo: 'texto', ancho: 18 },
+      { titulo: 'Planteles', tipo: 'numero', ancho: 10 },
+      { titulo: 'Localidades', tipo: 'numero', ancho: 11 },
+      { titulo: 'Alumnos', tipo: 'numero', ancho: 10 },
+      { titulo: 'Con expediente', tipo: 'numero', ancho: 11 },
+      { titulo: '% con expediente', tipo: 'porcentaje', ancho: 12 },
+      { titulo: '% del padrón', tipo: 'porcentaje', ancho: 12 },
+    ],
+    consultar: rutas,
+  },
+  {
+    tipo: 'actividad',
+    ref: 'REP-ACT-07',
+    prefijo: 'REP-ACT',
+    icono: 'event_note',
+    titulo: 'Actividad del Periodo por Plantel',
+    descripcion: 'Altas, expedientes recibidos, evidencias del plantel y bajas registradas en el periodo elegido (por omisión, el ciclo escolar completo).',
+    horizontal: true,
+    porCiclo: true,
+    porPeriodo: true,
+    columnas: [
+      { titulo: 'CCT', tipo: 'texto', ancho: 12 },
+      { titulo: 'Escuela', tipo: 'texto', ancho: 28 },
+      { titulo: 'Localidad', tipo: 'texto', ancho: 20 },
+      { titulo: 'Ruta', tipo: 'texto', ancho: 9 },
+      { titulo: 'Turno', tipo: 'texto', ancho: 11 },
+      { titulo: 'Altas', tipo: 'numero', ancho: 8 },
+      { titulo: 'Expedientes', tipo: 'numero', ancho: 10 },
+      { titulo: 'Evidencias', tipo: 'numero', ancho: 10 },
+      { titulo: 'Bajas', tipo: 'numero', ancho: 8 },
+    ],
+    consultar: actividad,
   },
 ];
 
