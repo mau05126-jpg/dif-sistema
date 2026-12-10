@@ -1,0 +1,60 @@
+# Ejemplo de configuración de Nginx validada para https://desayunosdif-sfp.tech
+# (frontend y API en el mismo VPS). Las rutas de certificados las genera certbot.
+# Copie solo lo que le falte a su archivo de sites-enabled y pruebe con:
+#   sudo nginx -t && sudo systemctl reload nginx
+
+# Cualquier petición por IP o por http:// se manda al dominio con HTTPS.
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name _;
+    return 301 https://desayunosdif-sfp.tech$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name desayunosdif-sfp.tech www.desayunosdif-sfp.tech;
+
+    ssl_certificate     /etc/letsencrypt/live/desayunosdif-sfp.tech/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/desayunosdif-sfp.tech/privkey.pem;
+    include /etc/letsencrypt/options-ssl-nginx.conf;
+
+    server_tokens off;
+    # Subidas de hasta 25 MB (padrón y entregas en Excel; PDF de 10 MB).
+    client_max_body_size 25m;
+
+    # Cabeceras SOLO a nivel server: si un location declara su propio add_header,
+    # deja de heredar todas estas.
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'" always;
+
+    # Frontend compilado (vite build). Ajuste la ruta a su WEB_ROOT.
+    root /home/deploy/dif-sistema/frontend/dist;
+    index index.html;
+    location / {
+        try_files $uri /index.html;
+    }
+    # Los bundles llevan hash en el nombre: se pueden guardar en caché un año.
+    location /assets/ {
+        expires 1y;
+        access_log off;
+    }
+
+    location /api/ {
+        proxy_pass http://127.0.0.1:4000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # El OCR de un PDF escaneado puede tardar más de un minuto.
+        proxy_read_timeout 300s;
+        # helmet (backend) ya pone estas cabeceras; se ocultan para no duplicarlas.
+        proxy_hide_header Strict-Transport-Security;
+        proxy_hide_header X-Content-Type-Options;
+        proxy_hide_header X-Frame-Options;
+        proxy_hide_header Referrer-Policy;
+    }
+}

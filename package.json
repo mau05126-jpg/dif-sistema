@@ -12,7 +12,7 @@
     "db:up": "docker compose up -d",
     "db:down": "docker compose down",
     "db:logs": "docker compose logs -f mysql",
-    "db:auditoria": "docker compose exec -T mysql sh -c \"mysql --default-character-set=utf8mb4 -uroot -p\\\"$MYSQL_ROOT_PASSWORD\\\" dif_sistema\" < backend/src/db/auditoriaInmutable.sql"
+    "db:auditoria": "docker compose exec -T mysql sh -c \"MYSQL_PWD=\\\"$MYSQL_ROOT_PASSWORD\\\" mysql --default-character-set=utf8mb4 -uroot dif_sistema\" < backend/src/db/auditoriaInmutable.sql"
   },
   "devDependencies": {
     "concurrently": "^9.0.1"
