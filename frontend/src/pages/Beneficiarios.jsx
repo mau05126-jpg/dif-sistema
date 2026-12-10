@@ -287,7 +287,7 @@ export default function Beneficiarios() {
           <SparkCard
             label="Bajas del Ciclo"
             value={bajas.toLocaleString('es-MX')}
-            sub="Vigencia: Ciclo 2025-2026"
+            sub="Vigencia: Ciclo 2026-2027"
             subColor="text-on-surface-variant"
             icon="person_off"
             iconColor="text-status-danger"
