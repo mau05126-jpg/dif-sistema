@@ -7,6 +7,12 @@ Sistema de gestión de casos para el registro de beneficiarios del DIF.
 - **Base de datos:** MySQL (`mysql2`)
 - **Auth:** JWT (login con correo/contraseña)
 
+## Documentación
+
+- [Documentación técnica](docs/DOCUMENTACION_TECNICA.md): arquitectura, base de datos, seguridad y cifrado, bitácora SHA-256, reportes, despliegue y pruebas.
+- [Manual de usuario](docs/MANUAL_USUARIO.md): roles y permisos, planteles y rutas, beneficiarios, documentos, reportes y verificación de integridad.
+- [deploy/](deploy/): plantillas de despliegue (`dif-deploy.sh`), respaldo (`dif-backup.sh`) y configuración de Nginx.
+
 ## Estructura
 
 ```
