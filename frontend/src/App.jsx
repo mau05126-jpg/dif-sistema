@@ -1,25 +1,35 @@
+import { Suspense, lazy } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import Navbar from './components/Navbar.jsx';
 import PrivateRoute from './components/PrivateRoute.jsx';
 import AdminRoute from './components/AdminRoute.jsx';
 import ManagerRoute from './components/ManagerRoute.jsx';
 import Login from './pages/Login.jsx';
-import Dashboard from './pages/Dashboard.jsx';
-import Beneficiarios from './pages/Beneficiarios.jsx';
-import BeneficiarioForm from './pages/BeneficiarioForm.jsx';
-import BeneficiarioDetalle from './pages/BeneficiarioDetalle.jsx';
-import Casos from './pages/Casos.jsx';
-import CasoForm from './pages/CasoForm.jsx';
-import Escuelas from './pages/Escuelas.jsx';
-import BusquedaAvanzada from './pages/BusquedaAvanzada.jsx';
-import ReportesOficiales from './pages/ReportesOficiales.jsx';
-import AuditoriaForense from './pages/AuditoriaForense.jsx';
-import UsuariosRoles from './pages/UsuariosRoles.jsx';
-import CargaPadron from './pages/CargaPadron.jsx';
-import CargaEntregas from './pages/CargaEntregas.jsx';
-import RegistroPdf from './pages/RegistroPdf.jsx';
 import CambiarPassword from './pages/CambiarPassword.jsx';
 import { useAuth } from './context/AuthContext.jsx';
+
+// Cada pantalla se descarga solo cuando se visita (división del bundle por ruta).
+// Login y CambiarPassword van en el paquete inicial: se necesitan antes que el resto.
+const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
+const Beneficiarios = lazy(() => import('./pages/Beneficiarios.jsx'));
+const BeneficiarioForm = lazy(() => import('./pages/BeneficiarioForm.jsx'));
+const BeneficiarioDetalle = lazy(() => import('./pages/BeneficiarioDetalle.jsx'));
+const Casos = lazy(() => import('./pages/Casos.jsx'));
+const CasoForm = lazy(() => import('./pages/CasoForm.jsx'));
+const Escuelas = lazy(() => import('./pages/Escuelas.jsx'));
+const BusquedaAvanzada = lazy(() => import('./pages/BusquedaAvanzada.jsx'));
+const ReportesOficiales = lazy(() => import('./pages/ReportesOficiales.jsx'));
+const AuditoriaForense = lazy(() => import('./pages/AuditoriaForense.jsx'));
+const UsuariosRoles = lazy(() => import('./pages/UsuariosRoles.jsx'));
+const CargaPadron = lazy(() => import('./pages/CargaPadron.jsx'));
+const CargaEntregas = lazy(() => import('./pages/CargaEntregas.jsx'));
+const RegistroPdf = lazy(() => import('./pages/RegistroPdf.jsx'));
+
+const Cargando = () => (
+  <div className="flex min-h-[40vh] items-center justify-center text-on-surface-variant" role="status">
+    Cargando…
+  </div>
+);
 
 // Dashboard and Beneficiarios ship their own sidebar/topbar chrome (AppLayout),
 // so the classic top Navbar is only rendered for the pages that still use it.
@@ -55,6 +65,7 @@ export default function App() {
     <>
       {!hasOwnLayout && <Navbar />}
       <main className={hasOwnLayout ? '' : 'container'}>
+        <Suspense fallback={<Cargando />}>
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route element={<PrivateRoute />}>
@@ -86,6 +97,7 @@ export default function App() {
           {/* Cualquier URL desconocida regresa al inicio en vez de una pantalla en blanco. */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </Suspense>
       </main>
     </>
   );

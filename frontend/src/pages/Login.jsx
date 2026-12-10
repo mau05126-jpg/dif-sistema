@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import logoDif from '../assets/logo-dif.jpg';
+import { cicloEscolarActual } from '../utils/cicloEscolar.js';
 
 const REMEMBER_KEY = 'dif_remember_email';
 
@@ -68,7 +69,7 @@ export default function Login() {
               <div className="mb-space-sm inline-flex items-center gap-1.5 rounded-full bg-surface-container-low px-space-sm py-0.5 shadow-sm">
                 <span className="h-2 w-2 rounded-full bg-status-success motion-safe:animate-pulse" />
                 <span className="font-label-sm text-label-sm font-semibold uppercase tracking-wide text-on-surface-variant">
-                  Ciclo Escolar 2026 - 2027 | Portal Administrativo
+                  Ciclo Escolar {cicloEscolarActual().replace('-', ' - ')} | Portal Administrativo
                 </span>
               </div>
               <h1 className="font-headline-sm text-headline-sm leading-snug text-on-surface">

@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { canManage } from '../utils/roles.js';
 import { GRADOS } from '../utils/catalogos.js';
 import { descargarExportacion } from '../utils/descargas.js';
+import { cicloEscolarActual } from '../utils/cicloEscolar.js';
 import { BeneficiaryModal } from '../components/FichaBeneficiario.jsx';
 import { ESTADOS_REGISTRO, EstadoRegistroBadge } from '../components/EstadoRegistro.jsx';
 
@@ -287,7 +288,7 @@ export default function Beneficiarios() {
           <SparkCard
             label="Bajas del Ciclo"
             value={bajas.toLocaleString('es-MX')}
-            sub="Vigencia: Ciclo 2026-2027"
+            sub={`Vigencia: Ciclo ${cicloEscolarActual()}`}
             subColor="text-on-surface-variant"
             icon="person_off"
             iconColor="text-status-danger"

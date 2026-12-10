@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import client from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import AppLayout from '../components/AppLayout.jsx';
+import { cicloEscolarActual } from '../utils/cicloEscolar.js';
 import { ESTADOS_REGISTRO } from '../components/EstadoRegistro.jsx';
 
 // Color de la barra de cada etapa (mismo tono que su distintivo en EstadoRegistro.jsx).
@@ -136,7 +137,7 @@ export default function Dashboard() {
                 <p className="flex items-center gap-1.5 font-body-md text-body-md text-on-surface-variant">
                   <span className="material-symbols-outlined text-[18px] text-warm-sand">verified</span>
                   <span>
-                    Ciclo Operativo y Nutrición Escolar 2026 • Municipio de San Felipe del Progreso
+                    Ciclo Operativo y Nutrición Escolar {cicloEscolarActual()} • Municipio de San Felipe del Progreso
                   </span>
                 </p>
               </div>
@@ -192,7 +193,7 @@ export default function Dashboard() {
                 icon="person_add"
                 iconBg="bg-warm-sand"
                 valueColor="text-primary-container"
-                foot="Registrados en el ciclo actual"
+                foot="Altas activas en el mes en curso"
                 footIcon="pending"
                 footColor="text-status-warning"
               />
