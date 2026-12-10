@@ -103,7 +103,7 @@ export default function AppLayout({ children }) {
             <span className="material-symbols-outlined text-[20px] text-warm-sand">balance</span>
             <div className="flex flex-col">
               <span className="font-label-sm text-label-sm text-pure-white">Gobierno Municipal</span>
-              <span className="font-data-mono-sm text-data-mono-sm text-warm-sand">2022-2024</span>
+              <span className="font-data-mono-sm text-data-mono-sm text-warm-sand">2025-2027</span>
             </div>
           </div>
         </div>
