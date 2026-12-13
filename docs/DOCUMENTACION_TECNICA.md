@@ -107,6 +107,7 @@ hash = SHA-256( JSON[ hash_anterior, usuario_id, accion, tabla, registro_id, ip,
 - Los triggers `trg_auditoria_sin_update` y `trg_auditoria_sin_delete` impiden modificar o borrar eventos (`backend/src/db/auditoriaInmutable.sql`, se instalan con `npm run db:auditoria`).
 - Los campos cifrados no se copian a la bitácora (`[dato protegido]`); el texto libre de los casos se guarda solo como SHA-256.
 - `GET /api/auditoria/verificar` recalcula toda la cadena e indica el primer evento roto, si lo hay.
+- La **Actividad Reciente** del tablero (`dashboardController.js`) lee los últimos 8 eventos y el conteo del día. Al navegador solo llega un resumen (fecha, acción, tipo, referencia, autor y enlace), nunca la IP, los hashes ni los cambios campo por campo. Los eventos de `usuarios` solo los recibe el Administrador. El frontend la refresca cada minuto mientras la pestaña está visible.
 
 ## 6. Reportes y exportaciones
 
@@ -165,7 +166,7 @@ Producción en un VPS con Nginx, la API Node.js y MySQL en Docker. Archivos de r
 
 ## 8. Pruebas
 
-`npm test` (en `backend/`, con la API corriendo) ejecuta 181 pruebas en vivo contra la API y MySQL. Escriben solo datos sintéticos (CCT `15XQA…`, CURP `XXQ…`) y los borran al terminar.
+`npm test` (en `backend/`, con la API corriendo) ejecuta 184 pruebas en vivo contra la API y MySQL. Escriben solo datos sintéticos (CCT `15XQA…`, CURP `XXQ…`) y los borran al terminar.
 
 | Archivo | Cubre |
 |---|---|
@@ -174,6 +175,7 @@ Producción en un VPS con Nginx, la API Node.js y MySQL en Docker. Archivos de r
 | `04-cierre`, `09-cierre-oct-nov` | Cierre de octubre y noviembre (ruta, ficha, paginación, exportaciones) |
 | `05-seguridad` | Matriz de roles contra rutas, tokens manipulados, contraseña temporal y revocación de sesión, bloqueo de login, archivos con contenido falso, zona horaria |
 | `06-entregas`, `07-casos`, `08-ocr` | Carga de entregas, casos con auditoría, OCR |
+| `10-diciembre` | Actividad reciente del tablero: resumen seguro y visibilidad por rol |
 
 Pruebas opcionales: `QA_OCR_REAL=1` (OCR real con Tesseract) y `QA_PROBAR_BLOQUEO=1` (bloqueo de login, deja el login bloqueado 15 minutos).
 

@@ -41,6 +41,8 @@ Muestra el total de beneficiarios activos, las escuelas atendidas, las altas del
 - **Registro completo:** la ficha tiene todos los datos.
 - **Documentación entregada:** además tiene su Expediente Integral del ciclo vigente.
 
+**Actividad Reciente:** los últimos 8 movimientos del sistema (altas y ediciones de beneficiarios, documentos subidos, reportes y listados emitidos, cargas de entregas y casos), con quién los hizo y a qué hora, más el total de movimientos del día. Cada fila lleva al registro correspondiente. La tabla se actualiza sola cada minuto. Los movimientos de cuentas de usuario solo los ve el Administrador, que además tiene el botón **Ver Historial Completo** (Auditoría y Seguridad).
+
 ## 4. Escuelas y CCT
 
 - **Consultar:** busque por CCT, nombre, localidad o ruta, y filtre por nivel, turno, sostenimiento o ruta (incluida la opción "sin ruta").

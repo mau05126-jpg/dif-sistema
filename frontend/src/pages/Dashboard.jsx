@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import AppLayout from '../components/AppLayout.jsx';
 import { cicloEscolarActual } from '../utils/cicloEscolar.js';
 import { ESTADOS_REGISTRO } from '../components/EstadoRegistro.jsx';
+import { isAdmin } from '../utils/roles.js';
 
 // Color de la barra de cada etapa (mismo tono que su distintivo en EstadoRegistro.jsx).
 const BARRA_ESTADO = {
@@ -15,11 +16,75 @@ const BARRA_ESTADO = {
 
 const ZONE_PALETTE = ['#8C1642', '#b51663', '#D9BFA0', '#eae7e7', '#634214', '#0D5E8A'];
 
-const CASO_STATUS_STYLE = {
-  abierto: { label: 'Pendiente', badge: 'bg-amber-50 text-status-warning', dot: 'bg-status-warning' },
-  en_proceso: { label: 'En Proceso', badge: 'bg-blue-50 text-status-info', dot: 'bg-status-info' },
-  cerrado: { label: 'Resuelto', badge: 'bg-green-50 text-status-success', dot: 'bg-status-success' },
+// Actividad reciente: cada evento de la bitácora se muestra con un nombre legible.
+const REFRESCO_MS = 60 * 1000;
+
+const ETIQUETA_USUARIO = {
+  alta_usuario: 'Cuenta creada',
+  restablecer_contrasena: 'Contraseña restablecida',
+  cambio_contrasena: 'Cambio de contraseña',
 };
+
+function describirMovimiento(e) {
+  const porAccion = (mapa, porDefecto) => mapa[e.accion] || porDefecto;
+  switch (e.tabla) {
+    case 'reportes_emitidos':
+      return e.origen === 'emision_reporte'
+        ? { texto: 'Reporte oficial emitido', icono: 'description' }
+        : { texto: 'Listado exportado', icono: 'download' };
+    case 'documentos':
+      return porAccion(
+        { ALTA: { texto: e.origen === 'registro_pdf' ? 'Expediente por PDF' : 'Documento subido', icono: 'upload_file' },
+          ELIMINACION: { texto: 'Documento eliminado', icono: 'delete' } },
+        { texto: 'Documento', icono: 'draft' }
+      );
+    case 'beneficiarios':
+      return porAccion(
+        { ALTA: { texto: 'Alta de beneficiario', icono: 'person_add' },
+          EDICION: { texto: 'Edición de ficha', icono: 'edit' },
+          BAJA: { texto: 'Baja de beneficiario', icono: 'person_remove' },
+          REACTIVACION: { texto: 'Beneficiario reactivado', icono: 'person_check' },
+          CARGA: { texto: 'Carga de entregas', icono: 'upload' } },
+        { texto: 'Beneficiario', icono: 'person' }
+      );
+    case 'escuelas':
+      return porAccion(
+        { ALTA: { texto: 'Alta de plantel', icono: 'add_business' },
+          EDICION: { texto: 'Edición de plantel', icono: 'edit' },
+          ELIMINACION: { texto: 'Plantel eliminado', icono: 'delete' } },
+        { texto: 'Plantel', icono: 'school' }
+      );
+    case 'casos':
+      return porAccion(
+        { ALTA: { texto: 'Caso abierto', icono: 'assignment_add' },
+          EDICION: { texto: 'Seguimiento de caso', icono: 'assignment' },
+          ELIMINACION: { texto: 'Caso eliminado', icono: 'delete' } },
+        { texto: 'Caso', icono: 'assignment' }
+      );
+    case 'notas_caso':
+      return { texto: 'Nota de caso', icono: 'sticky_note_2' };
+    case 'usuarios':
+      return {
+        texto: ETIQUETA_USUARIO[e.origen] || porAccion({ ALTA: 'Cuenta creada', BAJA: 'Cuenta desactivada', REACTIVACION: 'Cuenta reactivada' }, 'Cuenta editada'),
+        icono: 'manage_accounts',
+      };
+    default:
+      return { texto: e.tabla, icono: 'history' };
+  }
+}
+
+// "2026-12-10 11:54:38.566" → "11:54" si es de hoy; "10/12 11:54" si no.
+function horaMovimiento(fecha) {
+  if (!fecha) return '—';
+  const [dia, hora = ''] = String(fecha).split(' ');
+  const hhmm = hora.slice(0, 5);
+  const hoy = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  const hoyIso = `${hoy.getFullYear()}-${p(hoy.getMonth() + 1)}-${p(hoy.getDate())}`;
+  if (dia === hoyIso) return hhmm;
+  const [, mes, d] = dia.split('-');
+  return `${d}/${mes} ${hhmm}`;
+}
 
 function todayLabel() {
   return new Date().toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -42,19 +107,33 @@ export default function Dashboard() {
   const { user } = useAuth();
   const [stats, setStats] = useState(null);
   const [error, setError] = useState('');
+  const [actualizado, setActualizado] = useState(null);
 
+  // Carga al abrir y se refresca cada minuto mientras la pestaña está visible, para
+  // que la actividad reciente muestre lo que otros usuarios van registrando.
   useEffect(() => {
     let cancelled = false;
-    client
-      .get('/dashboard/stats')
-      .then((res) => {
-        if (!cancelled) setStats(res.data);
-      })
-      .catch(() => {
-        if (!cancelled) setError('No se pudieron cargar las estadísticas del sistema.');
-      });
+    const cargar = () => {
+      if (document.visibilityState === 'hidden') return;
+      client
+        .get('/dashboard/stats')
+        .then((res) => {
+          if (cancelled) return;
+          setStats(res.data);
+          setActualizado(new Date());
+          setError('');
+        })
+        .catch(() => {
+          if (!cancelled) setError('No se pudieron cargar las estadísticas del sistema.');
+        });
+    };
+    cargar();
+    const intervalo = setInterval(cargar, REFRESCO_MS);
+    document.addEventListener('visibilitychange', cargar);
     return () => {
       cancelled = true;
+      clearInterval(intervalo);
+      document.removeEventListener('visibilitychange', cargar);
     };
   }, []);
 
@@ -411,40 +490,45 @@ export default function Dashboard() {
                     <span className="material-symbols-outlined text-[22px] text-primary-container">
                       history_toggle_off
                     </span>
-                    <h2 className="font-headline-sm text-headline-sm text-on-surface">Actividad Reciente del Día</h2>
+                    <h2 className="font-headline-sm text-headline-sm text-on-surface">Actividad Reciente</h2>
+                    <span className="rounded bg-warm-sand/40 px-2 py-0.5 font-label-sm text-label-sm text-primary-container">
+                      {stats.actividadHoy.toLocaleString('es-MX')} {stats.actividadHoy === 1 ? 'movimiento' : 'movimientos'} hoy
+                    </span>
                   </div>
                   <p className="font-body-sm text-body-sm text-on-surface-variant">
-                    Últimos casos y expedientes registrados en el sistema
+                    Últimos movimientos registrados en la bitácora: altas, documentos, reportes, cargas y casos
                   </p>
                 </div>
-                <Link
-                  to="/casos"
-                  className="flex items-center gap-1.5 self-start rounded bg-primary-container px-space-md py-2 font-label-md text-label-md text-pure-white no-underline shadow-sm transition-colors duration-200 hover:bg-deep-wine-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warm-sand focus-visible:ring-offset-2 sm:self-auto"
-                >
-                  <span className="material-symbols-outlined text-[18px]">visibility</span>
-                  <span>Ver Historial Completo</span>
-                </Link>
+                {isAdmin(user?.rol) && (
+                  <Link
+                    to="/auditoria"
+                    className="flex items-center gap-1.5 self-start rounded bg-primary-container px-space-md py-2 font-label-md text-label-md text-pure-white no-underline shadow-sm transition-colors duration-200 hover:bg-deep-wine-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warm-sand focus-visible:ring-offset-2 sm:self-auto"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">visibility</span>
+                    <span>Ver Historial Completo</span>
+                  </Link>
+                )}
               </div>
               <div className="w-full overflow-x-auto">
                 <table className="w-full border-collapse text-left">
                   <thead>
                     <tr className="bg-warm-sand/35 text-primary-container">
                       <th className="px-space-md py-3 font-label-sm text-label-sm uppercase tracking-wider">
-                        Beneficiario
+                        Movimiento
                       </th>
                       <th className="px-space-md py-3 font-label-sm text-label-sm uppercase tracking-wider">
-                        Tipo de Apoyo
+                        Detalle
                       </th>
-                      <th className="px-space-md py-3 text-center font-label-sm text-label-sm uppercase tracking-wider">
-                        Estado
+                      <th className="px-space-md py-3 font-label-sm text-label-sm uppercase tracking-wider">
+                        Usuario
                       </th>
                       <th className="px-space-md py-3 text-right font-label-sm text-label-sm uppercase tracking-wider">
-                        Fecha
+                        Hora
                       </th>
                     </tr>
                   </thead>
                   <tbody>
-                    {stats.recientes.length === 0 && (
+                    {stats.actividad.length === 0 && (
                       <tr>
                         <td colSpan={4} className="px-space-md py-10">
                           <div className="flex flex-col items-center gap-2 text-center">
@@ -454,36 +538,41 @@ export default function Dashboard() {
                         </td>
                       </tr>
                     )}
-                    {stats.recientes.map((c, i) => {
-                      const style = CASO_STATUS_STYLE[c.estado] || CASO_STATUS_STYLE.abierto;
+                    {stats.actividad.map((e, i) => {
+                      const mov = describirMovimiento(e);
                       return (
                         <tr
-                          key={c.id}
+                          key={e.id}
                           className={`transition-colors hover:bg-surface-container-low ${
                             i % 2 === 0 ? 'bg-pure-white' : 'bg-surface-container-low/40'
                           }`}
                         >
-                          <td className="px-space-md py-3.5">
-                            <Link
-                              to={`/casos/${c.id}`}
-                              className="font-label-md text-label-md font-semibold text-on-surface no-underline transition-colors hover:text-primary-container hover:underline"
-                            >
-                              {c.beneficiario_nombre} {c.beneficiario_apellido}
-                            </Link>
-                          </td>
-                          <td className="px-space-md py-3.5 font-body-sm text-body-sm text-on-surface">
-                            {c.tipo_apoyo}
-                          </td>
-                          <td className="px-space-md py-3.5 text-center">
-                            <span
-                              className={`inline-flex items-center gap-1 rounded px-2.5 py-1 font-label-sm text-label-sm font-semibold ${style.badge}`}
-                            >
-                              <span className={`h-1.5 w-1.5 rounded-full ${style.dot}`} />
-                              {style.label}
+                          <td className="whitespace-nowrap px-space-md py-3.5">
+                            <span className="inline-flex items-center gap-2 font-label-md text-label-md font-semibold text-on-surface">
+                              <span className="material-symbols-outlined text-[18px] text-primary-container">{mov.icono}</span>
+                              {mov.texto}
                             </span>
                           </td>
-                          <td className="px-space-md py-3.5 text-right font-data-mono-sm text-data-mono-sm text-on-surface-variant">
-                            {c.fecha_apertura?.slice(0, 10) || '—'}
+                          <td className="max-w-[22rem] px-space-md py-3.5 font-body-sm text-body-sm text-on-surface">
+                            {e.enlace ? (
+                              <Link
+                                to={e.enlace}
+                                className="block truncate text-on-surface no-underline transition-colors hover:text-primary-container hover:underline"
+                                title={e.referencia || ''}
+                              >
+                                {e.referencia || 'Ver registro'}
+                              </Link>
+                            ) : (
+                              <span className="block truncate" title={e.referencia || ''}>
+                                {e.referencia || '—'}
+                              </span>
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap px-space-md py-3.5 font-body-sm text-body-sm text-on-surface-variant">
+                            {e.usuario}
+                          </td>
+                          <td className="whitespace-nowrap px-space-md py-3.5 text-right font-data-mono-sm text-data-mono-sm text-on-surface-variant">
+                            {horaMovimiento(e.fecha)}
                           </td>
                         </tr>
                       );
@@ -494,11 +583,14 @@ export default function Dashboard() {
               <div className="flex flex-col items-center justify-between gap-space-sm bg-surface-container-low p-space-md font-label-sm text-label-sm text-on-surface-variant sm:flex-row">
                 <div className="flex items-center gap-2">
                   <span className="material-symbols-outlined text-[18px] text-warm-sand">cloud_sync</span>
-                  <span>Sincronizado con el sistema en tiempo real</span>
+                  <span>
+                    Se actualiza cada minuto
+                    {actualizado &&
+                      ` · última actualización ${actualizado.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}`}
+                  </span>
                 </div>
                 <div className="font-data-mono-sm text-data-mono-sm">
-                  Mostrando {stats.recientes.length} de {stats.casosAbiertos + stats.casosEnProceso + stats.casosCerrados}{' '}
-                  registros
+                  Mostrando los {stats.actividad.length} movimientos más recientes
                 </div>
               </div>
             </div>
