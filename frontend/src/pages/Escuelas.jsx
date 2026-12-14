@@ -484,7 +484,7 @@ export default function Escuelas() {
         </div>
 
         {/* Barra de Herramientas Superior */}
-        <div className="flex flex-col items-stretch justify-between gap-space-md rounded-xl bg-surface-container-lowest p-space-md shadow-sm lg:flex-row lg:items-center">
+        <div className="flex flex-col items-stretch justify-between gap-space-md rounded-xl bg-surface-container-lowest p-space-md shadow-sm xl:flex-row xl:items-center">
           <div className="relative flex-1">
             <span className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-[20px] text-on-surface-variant">
               search
@@ -534,7 +534,7 @@ export default function Escuelas() {
 
         {/* Fila de Filtros Dinámicos */}
         <div className="flex flex-col gap-space-md rounded-xl bg-surface-container-lowest p-space-md shadow-sm">
-          <div className="flex flex-col justify-between gap-space-md lg:flex-row lg:items-center">
+          <div className="flex flex-col justify-between gap-space-md xl:flex-row xl:items-center">
             <div className="flex flex-col gap-space-xs">
               <span className="font-label-sm text-label-sm font-semibold uppercase tracking-wider text-on-surface-variant">
                 Nivel Escolar
@@ -654,7 +654,7 @@ export default function Escuelas() {
             </span>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-left">
+            <table className="tabla-tarjetas w-full text-left">
               <thead>
                 <tr className="bg-surface-container-high/60 font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant">
                   <th className="px-4 py-3">Clave CCT</th>
@@ -702,10 +702,10 @@ export default function Escuelas() {
                 )}
                 {pageRows.map((s) => (
                   <tr key={s.cct} className="group transition-colors hover:bg-surface-container-low/60">
-                    <td className="px-4 py-3.5 font-data-mono-md text-data-mono-md font-bold text-on-surface">
+                    <td data-label="CCT" className="px-4 py-3.5 font-data-mono-md text-data-mono-md font-bold text-on-surface">
                       {s.cct}
                     </td>
-                    <td className="px-4 py-3.5">
+                    <td data-label="Escuela" className="px-4 py-3.5">
                       <div className="flex flex-col">
                         <span className="font-semibold text-on-surface transition-colors group-hover:text-primary">
                           {s.nombre}
@@ -715,15 +715,15 @@ export default function Escuelas() {
                         </span>
                       </div>
                     </td>
-                    <td className="px-4 py-3.5">
+                    <td data-label="Nivel" className="px-4 py-3.5">
                       <span
                         className={`inline-flex items-center rounded-full px-2.5 py-0.5 font-label-sm text-label-sm font-semibold ${LEVEL_BADGE[s.nivel]}`}
                       >
                         {s.nivel}
                       </span>
                     </td>
-                    <td className="px-4 py-3.5 font-label-md text-label-md text-on-surface-variant">{s.sostenimiento || '—'}</td>
-                    <td className="px-4 py-3.5">
+                    <td data-label="Sostenimiento" className="px-4 py-3.5 font-label-md text-label-md text-on-surface-variant">{s.sostenimiento || '—'}</td>
+                    <td data-label="Marginación 2020" className="px-4 py-3.5">
                       {s.marginacion ? (
                         <span
                           className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 font-label-sm text-label-sm font-semibold ${
@@ -736,7 +736,7 @@ export default function Escuelas() {
                         '—'
                       )}
                     </td>
-                    <td className="px-4 py-3.5 text-center">
+                    <td data-label="Beneficiarios" className="px-4 py-3.5 text-center">
                       <span
                         className="font-data-mono-md text-data-mono-md font-semibold text-on-surface"
                         title={`Padrón oficial: ${s.num_beneficiarios ?? '—'} · Activos en el sistema: ${s.beneficiarios_activos}`}
@@ -744,7 +744,7 @@ export default function Escuelas() {
                         {s.beneficiarios_activos.toLocaleString('es-MX')}
                       </span>
                     </td>
-                    <td className="px-4 py-3.5 text-center">
+                    <td data-label="Expediente digital" className="px-4 py-3.5 text-center">
                       <button
                         type="button"
                         onClick={() => selectCctFolder(s.cct)}
@@ -754,7 +754,7 @@ export default function Escuelas() {
                         <span>{s.documentos ? `${s.documentos} evidencia${s.documentos === 1 ? '' : 's'}` : 'Ver plantel'}</span>
                       </button>
                     </td>
-                    <td className="px-4 py-3.5 text-right">
+                    <td data-label="Acciones" className="px-4 py-3.5 text-right">
                       <div className="flex items-center justify-end gap-1">
                         <button
                           type="button"
@@ -869,13 +869,13 @@ export default function Escuelas() {
                 </span>
               </div>
             </div>
-            <div className="flex items-center gap-space-xs self-start rounded-xl bg-surface-container-lowest px-space-md py-2 shadow-sm md:self-auto">
+            <div className="flex min-w-0 max-w-full flex-wrap items-center gap-space-xs self-start rounded-xl bg-surface-container-lowest px-space-md py-2 shadow-sm md:self-auto">
               <span className="font-label-sm text-label-sm font-semibold uppercase text-on-surface-variant">
                 CCT Activo:
               </span>
               <span className="font-data-mono-md text-data-mono-md font-bold text-primary">{activeSchool?.cct || '—'}</span>
               <span className="text-on-surface-variant/40">|</span>
-              <span className="max-w-[200px] truncate font-label-sm text-label-sm font-medium text-on-surface">
+              <span className="min-w-0 max-w-full truncate font-label-sm text-label-sm font-medium text-on-surface sm:max-w-[200px]">
                 {activeSchool?.nombre || 'Sin planteles cargados'}
               </span>
             </div>
@@ -1507,7 +1507,7 @@ function EscuelaModal({ escuela, onClose, onSaved }) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="escuela-modal-titulo"
-        className="flex max-h-[90vh] w-full max-w-2xl flex-col gap-space-md overflow-y-auto rounded-xl bg-surface-container-lowest p-space-lg shadow-xl"
+        className="flex max-h-[90vh] w-full max-w-2xl flex-col gap-space-md overflow-y-auto rounded-xl bg-surface-container-lowest p-space-md shadow-xl sm:p-space-lg"
       >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-space-xs">

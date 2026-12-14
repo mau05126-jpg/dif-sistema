@@ -415,7 +415,7 @@ export default function AuditoriaForense() {
           </div>
           {error && <p className="px-space-lg pb-space-md font-body-md text-body-md text-status-danger">{error}</p>}
           <div className="overflow-x-auto">
-            <table className="w-full text-left">
+            <table className="tabla-tarjetas w-full text-left">
               <thead className="bg-surface-container font-label-sm text-label-sm uppercase text-on-surface-variant">
                 <tr>
                   <th className="px-space-md py-space-sm font-data-mono-sm">Evento</th>
@@ -437,27 +437,27 @@ export default function AuditoriaForense() {
                 )}
                 {datos.filas.map((e) => (
                   <tr key={e.id} className="border-b border-border-subtle/30 transition-colors hover:bg-surface-container-low">
-                    <td className="px-space-md py-space-md font-data-mono-md text-data-mono-md font-bold text-primary">#{e.id}</td>
-                    <td className="whitespace-nowrap px-space-md py-space-md font-data-mono-sm text-data-mono-sm text-on-surface">{fechaHora(e.fecha)}</td>
-                    <td className="px-space-md py-space-md">
+                    <td data-label="Evento" className="px-space-md py-space-md font-data-mono-md text-data-mono-md font-bold text-primary">#{e.id}</td>
+                    <td data-label="Fecha y hora" className="whitespace-nowrap px-space-md py-space-md font-data-mono-sm text-data-mono-sm text-on-surface">{fechaHora(e.fecha)}</td>
+                    <td data-label="Usuario" className="px-space-md py-space-md">
                       <div className="flex flex-col">
                         <span className="font-label-md text-label-md text-on-surface">{e.usuario_nombre || 'Sistema'}</span>
                         <span className="font-data-mono-sm text-data-mono-sm text-on-surface-variant">{e.usuario_email || ''}</span>
                       </div>
                     </td>
-                    <td className="px-space-md py-space-md font-data-mono-sm text-data-mono-sm font-semibold text-on-surface">{e.tabla_afectada}</td>
-                    <td className="px-space-md py-space-md">
+                    <td data-label="Tabla" className="px-space-md py-space-md font-data-mono-sm text-data-mono-sm font-semibold text-on-surface">{e.tabla_afectada}</td>
+                    <td data-label="Registro afectado" className="px-space-md py-space-md">
                       <div className="flex flex-col">
                         <span className="font-medium text-primary">{referencia(e)}</span>
                         <span className="text-xs text-on-surface-variant">{e.registro_id ? `ID_REG: ${e.registro_id}` : 'Varios registros'}</span>
                       </div>
                     </td>
-                    <td className="px-space-md py-space-md text-center">
+                    <td data-label="Acción" className="px-space-md py-space-md text-center">
                       <span className={`inline-flex items-center justify-center rounded px-2 py-0.5 font-data-mono-sm text-data-mono-sm font-semibold ${ACCIONES[e.accion]?.badge || ''}`}>
                         {ACCIONES[e.accion]?.etiqueta || e.accion}
                       </span>
                     </td>
-                    <td className="px-space-md py-space-md text-right">
+                    <td data-label="Inspección" className="px-space-md py-space-md text-right">
                       <button
                         type="button"
                         onClick={() => setInspecting(e)}
@@ -594,7 +594,7 @@ function DiffModal({ event, onClose, onNotice }) {
       className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-inverse-surface/60 p-space-md backdrop-blur-sm"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div role="dialog" aria-modal="true" aria-labelledby="diff-titulo" className="flex w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-surface-container-lowest shadow-2xl">
+      <div role="dialog" aria-modal="true" aria-labelledby="diff-titulo" className="my-auto flex w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-surface-container-lowest shadow-2xl">
         <div className="flex items-center justify-between bg-deep-wine-dark px-space-lg py-space-md text-pure-white">
           <div className="flex items-center gap-space-sm">
             <div className="rounded bg-warm-sand/20 p-1.5 text-warm-sand">

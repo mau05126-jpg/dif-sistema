@@ -237,17 +237,17 @@ export default function UsuariosRoles() {
               ))}
             </div>
           </div>
-          <div className="flex w-full items-center justify-between gap-space-md lg:w-auto lg:justify-end">
+          <div className="flex w-full flex-col items-stretch justify-between gap-space-sm sm:flex-row sm:items-center sm:gap-space-md lg:w-auto lg:justify-end">
             <div className="flex items-center gap-space-xs text-on-surface-variant">
               <span className="material-symbols-outlined text-[18px]">verified_user</span>
-              <span className="whitespace-nowrap font-label-sm text-label-sm">
+              <span className="font-label-sm text-label-sm">
                 {users.length} Cuentas • 3 Roles Configurados
               </span>
             </div>
             <button
               type="button"
               onClick={() => setFormUsuario('nuevo')}
-              className="flex items-center gap-space-xs whitespace-nowrap rounded-lg bg-primary-container px-space-md py-2.5 font-label-md text-label-md text-pure-white shadow-md transition-all duration-200 hover:bg-deep-wine-dark hover:shadow-lg active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warm-sand focus-visible:ring-offset-2"
+              className="flex items-center justify-center gap-space-xs whitespace-nowrap rounded-lg bg-primary-container px-space-md py-2.5 font-label-md text-label-md text-pure-white shadow-md transition-all duration-200 hover:bg-deep-wine-dark hover:shadow-lg active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warm-sand focus-visible:ring-offset-2"
             >
               <span className="material-symbols-outlined text-[20px]">person_add</span>
               <span>+ Nuevo Usuario</span>
@@ -258,7 +258,7 @@ export default function UsuariosRoles() {
         {/* Padrón de usuarios */}
         <div className="flex flex-col overflow-hidden rounded-xl bg-surface-container-lowest shadow-sm">
           <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left">
+            <table className="tabla-tarjetas w-full border-collapse text-left">
               <thead>
                 <tr className="whitespace-nowrap bg-surface-container-low font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant">
                   <th className="px-space-md py-space-md">ID Usuario</th>
@@ -297,12 +297,12 @@ export default function UsuariosRoles() {
                   const r = rolDe(u.rol);
                   return (
                     <tr key={u.id} className={`transition-colors hover:bg-surface-container-lowest/60 ${!u.activo ? 'bg-surface-container-low/40' : ''}`}>
-                      <td className="px-space-md py-space-md">
+                      <td data-label="ID" className="px-space-md py-space-md">
                         <span className="whitespace-nowrap rounded bg-surface-container-highest px-space-xs py-1 font-data-mono-md text-data-mono-md font-semibold text-on-surface">
                           {folio(u.id)}
                         </span>
                       </td>
-                      <td className="px-space-md py-space-md">
+                      <td data-label="Funcionario y cargo" className="px-space-md py-space-md">
                         <div className={`flex items-center gap-space-sm ${!u.activo ? 'opacity-80' : ''}`}>
                           <div className={`flex h-9 w-9 items-center justify-center rounded-full font-label-md text-pure-white ${r.avatarBg}`}>
                             {initialsOf(u.nombre)}
@@ -316,13 +316,13 @@ export default function UsuariosRoles() {
                           </div>
                         </div>
                       </td>
-                      <td className="px-space-md py-space-md font-data-mono-sm text-data-mono-sm text-on-surface">{u.email}</td>
-                      <td className="px-space-md py-space-md">
+                      <td data-label="Correo" className="px-space-md py-space-md font-data-mono-sm text-data-mono-sm text-on-surface">{u.email}</td>
+                      <td data-label="Rol" className="px-space-md py-space-md">
                         <span className={`inline-flex items-center rounded px-space-sm py-1 font-label-sm text-label-sm shadow-sm ${r.badge}`}>
                           {r.label}
                         </span>
                       </td>
-                      <td className="px-space-md py-space-md">
+                      <td data-label="Estado" className="px-space-md py-space-md">
                         <div className="flex flex-col items-start gap-1">
                           {u.activo ? (
                             <span className="inline-flex items-center gap-1.5 rounded-full bg-surface-container-low px-space-sm py-0.5 font-label-sm text-label-sm text-status-success">
@@ -346,8 +346,8 @@ export default function UsuariosRoles() {
                           )}
                         </div>
                       </td>
-                      <td className="whitespace-nowrap px-space-md py-space-md font-data-mono-sm text-data-mono-sm text-on-surface-variant">{fechaHora(u.ultimo_acceso)}</td>
-                      <td className="px-space-md py-space-md text-right">
+                      <td data-label="Último acceso" className="whitespace-nowrap px-space-md py-space-md font-data-mono-sm text-data-mono-sm text-on-surface-variant">{fechaHora(u.ultimo_acceso)}</td>
+                      <td data-label="Acciones" className="px-space-md py-space-md text-right">
                         <div className="inline-flex items-center gap-1">
                           <AccionBoton icon="edit" title="Editar Perfil" hover="hover:text-primary" disabled={ocupado === u.id} onClick={() => setFormUsuario(u)} />
                           <AccionBoton
@@ -484,7 +484,7 @@ function ModalMarco({ icon, titulo, subtitulo, onClose, bloqueado, children }) {
       className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-inverse-surface/60 p-space-md backdrop-blur-sm"
       onMouseDown={(e) => e.target === e.currentTarget && !bloqueado && onClose()}
     >
-      <div role="dialog" aria-modal="true" aria-labelledby="usuario-modal-titulo" className="flex w-full max-w-2xl flex-col overflow-hidden rounded-xl bg-pure-white shadow-xl">
+      <div role="dialog" aria-modal="true" aria-labelledby="usuario-modal-titulo" className="my-auto flex w-full max-w-2xl flex-col overflow-hidden rounded-xl bg-pure-white shadow-xl">
         <div className="flex items-center justify-between bg-primary-container px-space-lg py-space-md text-pure-white shadow-md">
           <div className="flex items-center gap-space-sm">
             <span className="material-symbols-outlined text-[24px] text-warm-sand">{icon}</span>

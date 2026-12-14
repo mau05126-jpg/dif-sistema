@@ -474,7 +474,7 @@ export default function Beneficiarios() {
 
         {/* Table */}
         <div className="w-full overflow-x-auto bg-pure-white shadow-sm">
-          <table className="w-full border-collapse text-left">
+          <table className="tabla-tarjetas w-full border-collapse text-left">
             <thead>
               <tr className="bg-primary-container text-on-primary">
                 <th className="px-space-md py-space-md font-label-md text-label-md font-semibold tracking-wider">
@@ -533,12 +533,12 @@ export default function Beneficiarios() {
                       i % 2 === 0 ? 'bg-pure-white' : 'bg-surface-container-low/40'
                     }`}
                   >
-                    <td className="whitespace-nowrap px-space-md py-3">
+                    <td data-label="CURP" className="whitespace-nowrap px-space-md py-3">
                       <span className="font-data-mono-md text-data-mono-md font-semibold tracking-wider text-primary">
                         {row.curp || '—'}
                       </span>
                     </td>
-                    <td className="px-space-md py-3">
+                    <td data-label="Alumno" className="px-space-md py-3">
                       <div className="flex flex-col">
                         <span className="font-body-md text-body-md font-medium text-on-surface">
                           {fullName(row).toUpperCase()}
@@ -548,7 +548,7 @@ export default function Beneficiarios() {
                         </span>
                       </div>
                     </td>
-                    <td className="px-space-md py-3">
+                    <td data-label="Escuela / CCT" className="px-space-md py-3">
                       <div className="flex flex-col">
                         <span className="font-body-sm text-body-sm font-semibold text-on-surface">
                           {row.escuela_nombre || 'Sin asignar'}
@@ -562,16 +562,16 @@ export default function Beneficiarios() {
                         )}
                       </div>
                     </td>
-                    <td className="px-space-md py-3 text-center">
+                    <td data-label="Grado / Gpo" className="px-space-md py-3 text-center">
                       <span className="rounded bg-surface-container px-2 py-0.5 font-label-md text-label-md text-on-surface">
                         {row.grado ? `${row.grado}°` : '—'} {row.grupo ? `"${row.grupo.toUpperCase()}"` : ''}
                       </span>
                     </td>
-                    <td className="whitespace-nowrap px-space-md py-3 text-center">
+                    <td data-label="Estado" className="whitespace-nowrap px-space-md py-3 text-center">
                       <EstadoRegistroBadge estado={row.estado_registro} />
                     </td>
-                    <td className="whitespace-nowrap px-space-md py-3 text-right">
-                      <div className="inline-flex items-center gap-1">
+                    <td data-label="Acciones" className="whitespace-nowrap px-space-md py-3 text-right">
+                      <div className="inline-flex flex-wrap items-center justify-end gap-1">
                         <button
                           type="button"
                           onClick={() => navigate(`/beneficiarios/${row.id}`)}

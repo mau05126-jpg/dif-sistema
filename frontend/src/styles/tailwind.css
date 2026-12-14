@@ -42,6 +42,76 @@
   }
 }
 
+/* ---- Diseño responsivo ------------------------------------------------------
+   Áreas táctiles: por debajo de lg (celular y tableta) los botones y campos de
+   formulario miden al menos 44 px de alto, el mínimo recomendado para tocarlos
+   con el dedo. Con :where() la especificidad es 0: cualquier utilidad de
+   tamaño explícita sigue mandando en escritorio. */
+@media not all and (min-width: 1024px) {
+  :where(button, select, textarea, a.btn, .btn, a.flex, a.inline-flex,
+    input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='hidden']):not([type='file'])) {
+    min-height: 44px;
+  }
+  /* Los botones solo con icono (sin texto) también necesitan 44 px de ancho. */
+  :where(button:has(> .material-symbols-outlined:only-child)) {
+    min-width: 44px;
+  }
+}
+
+/* Tablas → tarjetas apiladas en celular (por debajo de md). Cada celda lleva
+   data-label con el encabezado de su columna, que se muestra como etiqueta del
+   campo; el <thead> queda oculto visualmente pero disponible para lectores de
+   pantalla. Las filas sin data-label (cargando, sin resultados) ocupan todo el
+   ancho sin etiqueta. */
+@media not all and (min-width: 768px) {
+  .tabla-tarjetas thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .tabla-tarjetas,
+  .tabla-tarjetas tbody,
+  .tabla-tarjetas tr,
+  .tabla-tarjetas td {
+    display: block;
+    width: 100%;
+  }
+  .tabla-tarjetas tr {
+    border-bottom: 1px solid theme('colors.border-subtle');
+    padding: 0.5rem 0;
+  }
+  .tabla-tarjetas td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.375rem 1rem !important;
+    text-align: right !important;
+    white-space: normal !important;
+    overflow-wrap: break-word;
+  }
+  .tabla-tarjetas td[data-label]::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    max-width: 42%;
+    text-align: left;
+    font-family: theme('fontFamily.sans');
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: theme('colors.on-surface-variant');
+  }
+  .tabla-tarjetas td:not([data-label]) {
+    justify-content: center;
+    text-align: center !important;
+  }
+}
+
 /* Baseline for the Material Symbols icon font used across the DIF screens
    (mirrors the Stitch mockups, which reference icons by name via this class).
    Va dentro de @layer components para que las utilidades de tamaño de cada

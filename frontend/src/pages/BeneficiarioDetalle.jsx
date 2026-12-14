@@ -851,7 +851,7 @@ export default function BeneficiarioDetalle() {
                 )}
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-left">
+                <table className="tabla-tarjetas w-full border-collapse text-left">
                   <thead>
                     <tr className="bg-warm-sand/35 text-primary-container">
                       <th className="px-space-md py-2 font-label-sm text-label-sm uppercase tracking-wider">Tipo de Apoyo</th>
@@ -877,8 +877,8 @@ export default function BeneficiarioDetalle() {
                             i % 2 === 0 ? 'bg-pure-white' : 'bg-surface-container-low/40'
                           }`}
                         >
-                          <td className="px-space-md py-2.5 font-body-sm text-body-sm text-on-surface">{c.tipo_apoyo}</td>
-                          <td className="px-space-md py-2.5 text-center">
+                          <td data-label="Tipo de apoyo" className="px-space-md py-2.5 font-body-sm text-body-sm text-on-surface">{c.tipo_apoyo}</td>
+                          <td data-label="Estado" className="px-space-md py-2.5 text-center">
                             <span
                               className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-label-sm text-label-sm font-semibold ${style.badge}`}
                             >
@@ -886,10 +886,10 @@ export default function BeneficiarioDetalle() {
                               {style.label}
                             </span>
                           </td>
-                          <td className="px-space-md py-2.5 text-right font-data-mono-sm text-data-mono-sm text-on-surface-variant">
+                          <td data-label="Fecha" className="px-space-md py-2.5 text-right font-data-mono-sm text-data-mono-sm text-on-surface-variant">
                             {c.fecha_apertura?.slice(0, 10) || '—'}
                           </td>
-                          <td className="px-space-md py-2.5 text-right">
+                          <td data-label="Acciones" className="px-space-md py-2.5 text-right">
                             <Link to={`/casos/${c.id}`} className="font-label-sm text-label-sm text-primary hover:underline">
                               Ver
                             </Link>

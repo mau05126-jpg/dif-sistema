@@ -410,12 +410,12 @@ export default function RegistroPdf() {
               {origen.cct ? (
                 <Link
                   to={`/escuelas?cct=${encodeURIComponent(origen.cct)}${origen.ciclo ? `&ciclo=${encodeURIComponent(origen.ciclo)}` : ''}#repositorio`}
-                  className="text-on-surface-variant no-underline hover:text-primary-container"
+                  className="inline-flex items-center text-on-surface-variant no-underline hover:text-primary-container"
                 >
                   Biblioteca Digital · {origen.cct}
                 </Link>
               ) : (
-                <Link to="/beneficiarios" className="text-on-surface-variant no-underline hover:text-primary-container">
+                <Link to="/beneficiarios" className="inline-flex items-center text-on-surface-variant no-underline hover:text-primary-container">
                   Beneficiarios
                 </Link>
               )}
@@ -851,7 +851,7 @@ function Pasos({ fase }) {
   ];
   const actual = pasos.findIndex((p) => p.activo.includes(fase));
   return (
-    <ol className="flex shrink-0 items-center gap-space-xs" aria-label="Progreso del registro">
+    <ol className="flex min-w-0 flex-wrap items-center gap-space-xs md:shrink-0" aria-label="Progreso del registro">
       {pasos.map((p, i) => {
         const hecho = i < actual || fase === 'listo';
         const esActual = i === actual && fase !== 'listo';
@@ -865,7 +865,7 @@ function Pasos({ fase }) {
               {hecho ? <span aria-hidden="true" className="material-symbols-outlined text-[16px]">check</span> : i + 1}
             </span>
             <span className={`font-label-sm text-label-sm ${esActual ? 'font-semibold text-on-surface' : 'text-on-surface-variant'}`}>{p.label}</span>
-            {i < pasos.length - 1 && <span aria-hidden="true" className="mx-1 h-px w-6 bg-border-strong" />}
+            {i < pasos.length - 1 && <span aria-hidden="true" className="mx-1 h-px w-3 bg-border-strong sm:w-6" />}
           </li>
         );
       })}

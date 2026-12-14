@@ -30,8 +30,8 @@ export default function Casos() {
         </select>
       </div>
 
-      <div className="card">
-        <table className="table">
+      <div className="card overflow-x-auto">
+        <table className="table tabla-tarjetas">
           <thead>
             <tr>
               <th>Beneficiario</th>
@@ -57,18 +57,18 @@ export default function Casos() {
             )}
             {rows.map((c) => (
               <tr key={c.id}>
-                <td>
-                  <Link to={`/casos/${c.id}`}>
+                <td data-label="Beneficiario">
+                  <Link to={`/casos/${c.id}`} className="inline-flex min-h-[44px] items-center lg:min-h-0">
                     {c.beneficiario_nombre} {c.beneficiario_apellido}
                   </Link>
                 </td>
-                <td>{c.tipo_apoyo}</td>
-                <td>
+                <td data-label="Tipo de apoyo">{c.tipo_apoyo}</td>
+                <td data-label="Estado">
                   <span className={`badge badge-${c.estado}`}>{c.estado}</span>
                 </td>
-                <td>{c.prioridad}</td>
-                <td>{c.responsable || '—'}</td>
-                <td>{c.fecha_apertura?.slice(0, 10)}</td>
+                <td data-label="Prioridad">{c.prioridad}</td>
+                <td data-label="Responsable">{c.responsable || '—'}</td>
+                <td data-label="Abierto">{c.fecha_apertura?.slice(0, 10)}</td>
               </tr>
             ))}
           </tbody>

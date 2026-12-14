@@ -268,7 +268,7 @@ export default function BusquedaAvanzada() {
               <span className="rounded bg-deep-wine-dark px-2 py-0.5 font-data-mono-sm text-data-mono-sm text-warm-sand">{chips.length} ACTIVOS</span>
             </div>
 
-            <form className="grid gap-space-md p-space-md md:grid-cols-2 md:gap-x-space-lg min-[1360px]:flex min-[1360px]:flex-col" onSubmit={handleApplyFilters}>
+            <form className="grid grid-cols-1 gap-space-md p-space-md md:grid-cols-2 md:gap-x-space-lg min-[1360px]:flex min-[1360px]:flex-col" onSubmit={handleApplyFilters}>
               {/* Alumno */}
               <div className="flex flex-col gap-space-xs">
                 <label className="flex items-center gap-1 font-label-md text-label-md text-primary" htmlFor="qInput">
@@ -374,7 +374,7 @@ export default function BusquedaAvanzada() {
                       id="eduLevel"
                       value={filtros.nivel}
                       onChange={(e) => set('nivel', e.target.value)}
-                      className="h-[42px] rounded bg-surface px-space-sm font-body-sm text-body-sm text-on-surface outline-none"
+                      className="h-[42px] w-full min-w-0 rounded bg-surface px-space-sm font-body-sm text-body-sm text-on-surface outline-none"
                     >
                       <option value="">Todos</option>
                       {(opciones?.niveles || []).map((n) => (
@@ -392,7 +392,7 @@ export default function BusquedaAvanzada() {
                       id="turnoSelect"
                       value={filtros.turno}
                       onChange={(e) => set('turno', e.target.value)}
-                      className="h-[42px] rounded bg-surface px-space-sm font-body-sm text-body-sm text-on-surface outline-none"
+                      className="h-[42px] w-full min-w-0 rounded bg-surface px-space-sm font-body-sm text-body-sm text-on-surface outline-none"
                     >
                       <option value="">Todos</option>
                       {(opciones?.turnos || []).map((t) => (
@@ -659,7 +659,7 @@ export default function BusquedaAvanzada() {
 
             <div className="flex flex-col overflow-hidden rounded-xl bg-pure-white shadow-sm">
               <div className="overflow-x-auto">
-                <table className="w-full text-left font-body-sm text-body-sm" aria-busy={cargando}>
+                <table className="tabla-tarjetas w-full text-left font-body-sm text-body-sm" aria-busy={cargando}>
                   <thead className="bg-surface-container font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant">
                     <tr>
                       <th className="px-3 py-3.5 font-bold" scope="col">Alumno / CURP</th>
@@ -692,7 +692,7 @@ export default function BusquedaAvanzada() {
                       const cls = classifyImc(imc);
                       return (
                         <tr key={b.id} className={`transition-colors hover:bg-surface-container-low/70 ${i % 2 === 1 ? 'bg-surface-container-low/30' : ''}`}>
-                          <td className="min-w-[170px] px-3 py-3.5 font-medium">
+                          <td data-label="Alumno / CURP" className="min-w-[170px] px-3 py-3.5 font-medium">
                             <div className="flex flex-col">
                               <span className="font-semibold text-on-surface">{apellidosNombre(b)}</span>
                               <span className="font-data-mono-md text-data-mono-md font-semibold text-primary">{b.curp || '—'}</span>
@@ -704,7 +704,7 @@ export default function BusquedaAvanzada() {
                               )}
                             </div>
                           </td>
-                          <td className="px-3 py-3.5">
+                          <td data-label="Escuela / CCT" className="px-3 py-3.5">
                             <div className="flex flex-col">
                               <span className="max-w-[170px] truncate font-medium 2xl:max-w-[220px]" title={b.escuela_nombre || ''}>
                                 {b.escuela_nombre || 'Sin asignar'}
@@ -715,13 +715,13 @@ export default function BusquedaAvanzada() {
                               {b.turno && <span className="font-data-mono-sm text-data-mono-sm text-on-surface-variant">{b.turno}</span>}
                             </div>
                           </td>
-                          <td className="px-2 py-3.5 text-center">
+                          <td data-label="Grado" className="px-2 py-3.5 text-center">
                             <span className="inline-block whitespace-nowrap rounded bg-surface-container px-2 py-0.5 font-data-mono-sm text-data-mono-sm font-semibold">
                               {b.grado ? `${b.grado}°` : '—'}
                               {b.grupo ? ` - ${b.grupo}` : ''}
                             </span>
                           </td>
-                          <td className="whitespace-nowrap px-2 py-3.5 text-right font-data-mono-md text-data-mono-md">
+                          <td data-label="Peso / Talla" className="whitespace-nowrap px-2 py-3.5 text-right font-data-mono-md text-data-mono-md">
                             {b.peso === null && b.talla === null ? (
                               '—'
                             ) : (
@@ -731,14 +731,14 @@ export default function BusquedaAvanzada() {
                               </div>
                             )}
                           </td>
-                          <td className="px-2 py-3.5 text-center">
+                          <td data-label="Semáforo IMC" className="px-2 py-3.5 text-center">
                             <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 font-label-sm text-label-sm font-semibold ${cls.badgeClass}`}>
                               <span className={`h-1.5 w-1.5 rounded-full ${cls.dotClass}`} />
                               {cls.label}
                               {imc !== null ? ` (${imc.toFixed(1)})` : ''}
                             </span>
                           </td>
-                          <td className="px-3 py-3.5 text-center">
+                          <td data-label="Expediente" className="px-3 py-3.5 text-center">
                             <div className="flex flex-col items-center gap-0.5">
                               <span
                                 className={`rounded-full px-2 py-0.5 font-label-sm text-label-sm ${

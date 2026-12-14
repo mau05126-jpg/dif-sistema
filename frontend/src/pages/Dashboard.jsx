@@ -317,7 +317,7 @@ export default function Dashboard() {
                       <li key={e} className="grid grid-cols-[minmax(0,11rem)_1fr_auto] items-center gap-space-sm">
                         <Link
                           to={`/beneficiarios?registro=${e}`}
-                          className="truncate font-label-md text-label-md text-on-surface hover:text-primary hover:underline"
+                          className="truncate py-3.5 font-label-md text-label-md text-on-surface hover:text-primary hover:underline lg:py-0"
                         >
                           {ESTADOS_REGISTRO[e].etiqueta}
                         </Link>
@@ -510,7 +510,7 @@ export default function Dashboard() {
                 )}
               </div>
               <div className="w-full overflow-x-auto">
-                <table className="w-full border-collapse text-left">
+                <table className="tabla-tarjetas w-full border-collapse text-left">
                   <thead>
                     <tr className="bg-warm-sand/35 text-primary-container">
                       <th className="px-space-md py-3 font-label-sm text-label-sm uppercase tracking-wider">
@@ -547,17 +547,17 @@ export default function Dashboard() {
                             i % 2 === 0 ? 'bg-pure-white' : 'bg-surface-container-low/40'
                           }`}
                         >
-                          <td className="whitespace-nowrap px-space-md py-3.5">
+                          <td data-label="Movimiento" className="whitespace-nowrap px-space-md py-3.5">
                             <span className="inline-flex items-center gap-2 font-label-md text-label-md font-semibold text-on-surface">
                               <span className="material-symbols-outlined text-[18px] text-primary-container">{mov.icono}</span>
                               {mov.texto}
                             </span>
                           </td>
-                          <td className="max-w-[22rem] px-space-md py-3.5 font-body-sm text-body-sm text-on-surface">
+                          <td data-label="Detalle" className="max-w-[22rem] px-space-md py-3.5 font-body-sm text-body-sm text-on-surface">
                             {e.enlace ? (
                               <Link
                                 to={e.enlace}
-                                className="block truncate text-on-surface no-underline transition-colors hover:text-primary-container hover:underline"
+                                className="block truncate py-[13px] text-on-surface no-underline transition-colors hover:text-primary-container hover:underline lg:py-0"
                                 title={e.referencia || ''}
                               >
                                 {e.referencia || 'Ver registro'}
@@ -568,10 +568,10 @@ export default function Dashboard() {
                               </span>
                             )}
                           </td>
-                          <td className="whitespace-nowrap px-space-md py-3.5 font-body-sm text-body-sm text-on-surface-variant">
+                          <td data-label="Usuario" className="whitespace-nowrap px-space-md py-3.5 font-body-sm text-body-sm text-on-surface-variant">
                             {e.usuario}
                           </td>
-                          <td className="whitespace-nowrap px-space-md py-3.5 text-right font-data-mono-sm text-data-mono-sm text-on-surface-variant">
+                          <td data-label="Hora" className="whitespace-nowrap px-space-md py-3.5 text-right font-data-mono-sm text-data-mono-sm text-on-surface-variant">
                             {horaMovimiento(e.fecha)}
                           </td>
                         </tr>

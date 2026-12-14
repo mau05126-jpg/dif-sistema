@@ -586,7 +586,7 @@ export default function ReportesOficiales() {
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left">
+            <table className="tabla-tarjetas w-full border-collapse text-left">
               <thead>
                 <tr className="bg-surface-container-high font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant">
                   <th className="py-space-md px-space-lg font-semibold">Folio / Documento</th>
@@ -609,7 +609,7 @@ export default function ReportesOficiales() {
                   const f = FORMATOS[row.formato];
                   return (
                     <tr key={row.id} className="transition-colors hover:bg-surface-container-low">
-                      <td className="py-space-md px-space-lg">
+                      <td data-label="Folio / Documento" className="py-space-md px-space-lg">
                         <div className="flex flex-col">
                           <span className="font-label-md text-label-md font-bold text-primary">{row.folio}</span>
                           <span className="text-on-surface-variant">
@@ -618,22 +618,22 @@ export default function ReportesOficiales() {
                           </span>
                         </div>
                       </td>
-                      <td className="py-space-md px-space-md">
+                      <td data-label="Tipo" className="py-space-md px-space-md">
                         <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded px-2 py-0.5 font-label-sm text-label-sm font-semibold ${f.badge}`}>
                           <span className="material-symbols-outlined text-[14px]">{f.icono}</span>
                           {f.etiqueta} ({formatoTamano(row.tamano_bytes)})
                         </span>
                       </td>
-                      <td className="whitespace-nowrap py-space-md px-space-md font-data-mono-sm text-data-mono-sm text-on-surface-variant">
+                      <td data-label="Fecha y hora" className="whitespace-nowrap py-space-md px-space-md font-data-mono-sm text-data-mono-sm text-on-surface-variant">
                         {fechaHora(row.creado_en)}
                       </td>
-                      <td className="py-space-md px-space-md">
+                      <td data-label="Generado por" className="py-space-md px-space-md">
                         <span className="font-medium text-on-surface">{row.autor || 'Usuario eliminado'}</span>
                         <span className="block font-label-sm text-label-sm text-on-surface-variant">
                           {ROLES[row.autor_rol] || row.autor_rol || ''}
                         </span>
                       </td>
-                      <td className="py-space-md px-space-md font-data-mono-sm text-data-mono-sm text-on-surface-variant">
+                      <td data-label="Sello SHA-256" className="py-space-md px-space-md font-data-mono-sm text-data-mono-sm text-on-surface-variant">
                         <button
                           type="button"
                           onClick={() => copiarSello(row.sha256)}
@@ -643,7 +643,7 @@ export default function ReportesOficiales() {
                           {selloCorto(row.sha256)}
                         </button>
                       </td>
-                      <td className="py-space-md px-space-lg text-right">
+                      <td data-label="Descarga" className="py-space-md px-space-lg text-right">
                         <button
                           type="button"
                           onClick={() => descargar(row)}
