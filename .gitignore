@@ -25,3 +25,6 @@ graphify-out/
 # Respaldos de la base (datos personales): nunca versionar
 *.sql
 !backend/src/db/auditoriaInmutable.sql
+
+# Reportes emitidos descargados del sistema (datos reales): nunca versionar
+frontend/src/assets/*.pdf
