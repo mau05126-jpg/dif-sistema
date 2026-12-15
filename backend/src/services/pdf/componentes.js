@@ -249,17 +249,21 @@ export function PdfTable(ctx, vista) {
     const k = contenido(c, v);
     const w = anchos[i] - 2 * rx;
     if (k.tipo === 'vacio') {
+      // "Sin dato" siempre en un renglón (espacio no separable); si la columna es muy
+      // angosta, baja el tamaño hasta caber.
+      k.texto = T.vacio.replace(/ /g, '\u00A0');
       doc.font(T.fuente.cursiva).fontSize(T.tamano.nota);
-      k.alto = doc.heightOfString(k.texto, { width: anchos[i] - 2 });
+      k.tam = Math.max(5.5, Math.min(T.tamano.nota, (T.tamano.nota * (anchos[i] - 3)) / doc.widthOfString(k.texto)));
+      k.alto = k.tam * 1.16;
     } else if (k.tipo === 'insignia') {
+      // Texto completo del estado, en los renglones que necesite (nunca "…").
       doc.font(T.fuente.negrita).fontSize(T.tamano.nota);
       k.anchoInsignia = Math.min(w, doc.widthOfString(k.texto) + 6);
-      k.texto = recortar(doc, k.texto, k.anchoInsignia - 6, T.lineasMax);
       k.altoTexto = doc.heightOfString(k.texto, { width: k.anchoInsignia - 6, align: 'center' });
       k.alto = k.altoTexto + 3;
     } else {
+      // Nombres, escuelas y tutores completos: el renglón crece lo necesario (nunca "…").
       doc.font(esMono(c) ? T.fuente.mono : T.fuente.normal).fontSize(tam);
-      if (T.columnasLimitadas.has(c.clave)) k.texto = recortar(doc, k.texto, w, T.lineasMax);
       k.alto = doc.heightOfString(k.texto, { width: w });
     }
     return k;
@@ -270,7 +274,12 @@ export function PdfTable(ctx, vista) {
     return { celdas, alto: Math.max(...celdas.map((k) => k.alto)) + 2 * ry };
   };
 
+  // El encabezado de la tabla va una sola vez por página (se repite en cada página nueva).
+  let paginaConCabecera = -1;
   const cabecera = () => {
+    const pagina = doc.bufferedPageRange().count;
+    if (pagina === paginaConCabecera) throw new Error('Encabezado de tabla duplicado en la misma página.');
+    paginaConCabecera = pagina;
     doc.font(T.fuente.negrita).fontSize(T.tamano.encabezadoTabla);
     const altos = cols.map((c, i) => doc.heightOfString(S(c.titulo), { width: anchos[i] - 2 * rx }));
     const alto = Math.max(...altos) + 2 * ry + 3;
@@ -308,7 +317,7 @@ export function PdfTable(ctx, vista) {
       const w = anchos[i] - 2 * rx;
       if (k.tipo === 'vacio') {
         doc.rect(x + 1, y + 1, anchos[i] - 2, alto - 2).fill(C.vacioFondo);
-        fuente(doc, 'cursiva', T.tamano.nota, C.vacioTexto).text(k.texto, x + 1, y + (alto - k.alto) / 2, { width: anchos[i] - 2, align: 'center' });
+        fuente(doc, 'cursiva', k.tam, C.vacioTexto).text(k.texto, x + 1, y + (alto - k.alto) / 2, { width: anchos[i] - 2, align: 'center', lineBreak: false });
       } else if (k.tipo === 'insignia') {
         const e = k.estilo;
         const yI = y + (alto - k.alto) / 2;
@@ -383,8 +392,22 @@ export function PdfSummaryBox(ctx, reporte, datos, maxEntradas = T.resumen.maxEn
   const pad = T.espacio.m;
   const altoBarra = 20;
   const altoEntrada = T.tamano.texto * 1.16 + 3;
-  const renglones = Math.max(0, ...secciones.map((s) => s.entradas.length));
-  const alto = altoBarra + (secciones.length ? pad + T.tamano.nota + T.espacio.s + renglones * altoEntrada : 0) + pad - 2;
+  // Etiquetas completas (nombres de escuela incluidos): si no caben, ocupan más renglones.
+  const sep = 2 * pad;
+  const wS = secciones.length ? (ancho - 2 * pad - sep * (secciones.length - 1)) / secciones.length : 0;
+  for (const s of secciones) {
+    s.alto = 0;
+    for (const e of s.entradas) {
+      e.etiqueta = S(e.etiqueta === T.vacio ? T.vacio.replace(/ /g, '\u00A0') : e.etiqueta);
+      doc.font(T.fuente.negrita).fontSize(T.tamano.texto);
+      e.wEtiqueta = wS - (e.insignia ? 11 : 0) - (doc.widthOfString(e.valor) + 6);
+      doc.font(T.fuente.normal).fontSize(T.tamano.texto);
+      e.alto = Math.max(altoEntrada, doc.heightOfString(e.etiqueta, { width: e.wEtiqueta }) + 3);
+      s.alto += e.alto;
+    }
+  }
+  const altoRenglones = Math.max(0, ...secciones.map((s) => s.alto));
+  const alto = altoBarra + (secciones.length ? pad + T.tamano.nota + T.espacio.s + altoRenglones : 0) + pad - 2;
 
   const dibujar = () => {
     const y = doc.y;
@@ -402,8 +425,6 @@ export function PdfSummaryBox(ctx, reporte, datos, maxEntradas = T.resumen.maxEn
       doc.y = y + alto;
       return;
     }
-    const sep = 2 * pad;
-    const wS = (ancho - 2 * pad - sep * (secciones.length - 1)) / secciones.length;
     secciones.forEach((s, k) => {
       const x = izq + pad + k * (wS + sep);
       let yy = y + altoBarra + pad;
@@ -415,14 +436,10 @@ export function PdfSummaryBox(ctx, reporte, datos, maxEntradas = T.resumen.maxEn
           insignia(doc, x, yy + 1, 7, 7, e.insignia, 1.5);
           xT += 11;
         }
-        fuente(doc, 'negrita', T.tamano.texto, C.texto);
-        const wValor = doc.widthOfString(e.valor) + 4;
-        fuente(doc, 'normal', T.tamano.texto, C.texto);
-        const wEtiqueta = x + wS - xT - wValor;
-        doc.text(recortar(doc, S(e.etiqueta), wEtiqueta, 1), xT, yy, { width: wEtiqueta });
+        fuente(doc, 'normal', T.tamano.texto, C.texto).text(e.etiqueta, xT, yy, { width: e.wEtiqueta });
         fuente(doc, 'negrita', T.tamano.texto, C.texto).text(e.valor, x, yy, { width: wS, align: 'right', lineBreak: false });
-        doc.moveTo(x, yy + altoEntrada - 1.5).lineTo(x + wS, yy + altoEntrada - 1.5).lineWidth(T.linea.fila).strokeColor(C.lineaSuave).stroke();
-        yy += altoEntrada;
+        doc.moveTo(x, yy + e.alto - 1.5).lineTo(x + wS, yy + e.alto - 1.5).lineWidth(T.linea.fila).strokeColor(C.lineaSuave).stroke();
+        yy += e.alto;
       }
     });
     doc.x = izq;

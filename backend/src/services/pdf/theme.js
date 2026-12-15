@@ -90,7 +90,8 @@ export const TEMA = {
   compacto: { alto: 26 }, // encabezado de una línea en las páginas 2 en adelante
 
   vacio: 'Sin dato',
-  lineasMax: 2, // Nombre, Escuela y Tutor: máximo 2 renglones; si exceden, "…"
+  // Columnas de texto largo: nunca se recortan (el renglón crece); ceden ancho a las
+  // columnas cuyo mínimo (CCT, turno…) no cabe en los anchos del formato.
   columnasLimitadas: new Set(['Nombre del alumno', 'Escuela', 'Tutor']),
   columnasLargas: new Set(['CURP', 'Nombre del alumno', 'Escuela', 'Tutor', 'Localidad']),
   columnasMono: new Set(['CURP']),

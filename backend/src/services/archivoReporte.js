@@ -23,7 +23,7 @@ const ESTILO = {
   tamano: { titulo: 15, subtitulo: 10, texto: 8.5, nota: 7.5 },
   color: TEMA.color,
   logo: { alto: TEMA.logo.alto, altoDif: TEMA.logo.altoDif },
-  vacio: '—',
+  vacio: TEMA.vacio, // "Sin dato": toda celda de datos vacía lo dice (texto o número)
   excel: { anchoMin: 6, anchoMax: 30, anchoHojaMin: 100 }, // anchos en caracteres
 };
 const argb = (hex) => `FF${hex.slice(1).toUpperCase()}`;
@@ -91,9 +91,9 @@ export async function generarXlsx(reporte, datos, meta) {
   const relleno = (hex) => ({ type: 'pattern', pattern: 'solid', fgColor: { argb: argb(hex) } });
   const borde = (hex, estilo = 'thin') => ({ style: estilo, color: { argb: argb(hex) } });
 
-  // Valor de celda: fechas AAAA-MM-DD → fecha real (dd/mm/aaaa); vacío de texto → "—".
+  // Valor de celda: fechas AAAA-MM-DD → fecha real (dd/mm/aaaa); celda de datos vacía → "Sin dato".
   const valorExcel = (v, c) => {
-    if (esVacio(v)) return c.tipo === 'texto' ? E.vacio : null;
+    if (esVacio(v)) return E.vacio;
     if (typeof v === 'string' && ISO_FECHA.test(v)) {
       const [a, m, d] = v.split('-').map(Number);
       return new Date(Date.UTC(a, m - 1, d));
@@ -112,7 +112,7 @@ export async function generarXlsx(reporte, datos, meta) {
     let palabra = Math.max(...c.titulo.split(/\s+/).map((p) => medir(p, true))) + 2;
     let largo = medir(c.titulo, true) * 0.6;
     for (const fila of [...datos.filas, datos.totales]) {
-      const t = textoCelda(fila[i], c.tipo);
+      const t = fila !== datos.totales && esVacio(fila[i]) ? E.vacio : textoCelda(fila[i], c.tipo);
       largo = Math.max(largo, medir(t));
       for (const p of t.split(/\s+/)) palabra = Math.max(palabra, medir(p) + 2);
     }
@@ -186,7 +186,7 @@ export async function generarXlsx(reporte, datos, meta) {
     reporte.columnas.forEach((c, i) => {
       const celda = fila.getCell(i + 1);
       const vacio = celda.value === E.vacio;
-      celda.numFmt = formatoDe(c, celda.value);
+      celda.numFmt = vacio ? '@' : formatoDe(c, celda.value);
       const color = vacio ? C.secundario : esSiNo(celda.value) ? C.estado : null;
       celda.font = fuente(E.tamano.subtitulo, color ? { color: { argb: argb(color) } } : {});
       celda.alignment = { horizontal: vacio || esSiNo(celda.value) ? 'center' : alineacion(c, i), vertical: 'top', wrapText: ajusta[i] };
