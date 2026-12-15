@@ -7,6 +7,7 @@ import pool from '../db/database.js';
 import { MIME_REPORTE, generarPdf, generarXlsx } from './archivoReporte.js';
 import { sha256De } from '../utils/almacenDocumentos.js';
 import { actorDe, registrarAuditoria } from './auditoria.js';
+import { validarCuadre } from './cuadreReporte.js';
 
 // Emisión de archivos oficiales (PDF / XLSX) con folio, SHA-256 y auditoría.
 // La usan los Reportes Oficiales (controllers/reportesController.js) y las
@@ -63,6 +64,9 @@ export async function emitir(req, { reporte, obtenerDatos, formato, ciclo, perio
     );
     const folio = `${reporte.prefijo}-${fecha.getFullYear()}-${String(ins.insertId).padStart(5, '0')}`;
     const datos = await obtenerDatos();
+    // Si el detalle no suma los totales (o la base del padrón), se cancela todo: sin archivo,
+    // sin folio y sin evento de auditoría (el rollback borra el INSERT).
+    validarCuadre(reporte, datos);
     const buffer = await FORMATOS[formato](reporte, datos, {
       folio, ciclo, periodo, subtitulo, fecha, autor: req.user.nombre, rol: req.user.rol,
     });

@@ -1,6 +1,8 @@
 import pool from '../db/database.js';
 import { DOCUMENTOS_PADRON } from '../catalogos/tiposDocumento.js';
 import { cicloEscolarDe, rangoDeCiclo } from '../utils/cicloEscolar.js';
+import { repartirFracciones } from './cuadreReporte.js';
+import { padronAlCorte, SIN_PLANTEL } from './padronCorte.js';
 
 // Catálogo de Reportes Oficiales. Cada reporte consulta el padrón real en MySQL
 // (beneficiarios activos + catálogo de escuelas) en el momento de emitirse: la
@@ -9,6 +11,12 @@ import { cicloEscolarDe, rangoDeCiclo } from '../utils/cicloEscolar.js';
 // escolar elegido (vigente o uno histórico, utils/cicloEscolar.js) sí cambia el
 // avance del EXPEDIENTE (documentos.ciclo_escolar) en los reportes con
 // `porCiclo: true`, y etiqueta el reporte emitido.
+//
+// Base única: todos los reportes de matrícula suman el mismo total, el padrón al corte
+// (services/padronCorte.js). Los alumnos cuyo CCT no está en el catálogo de escuelas van
+// en el renglón "Sin plantel en catálogo". Cada reporte declara su `base` y la emisión
+// verifica que el detalle la sume (services/cuadreReporte.js); los "% del padrón" se
+// redondean por mayor residuo para sumar exactamente 100.0%.
 //
 // Tipos de columna: 'texto', 'numero' (entero) y 'porcentaje' (fracción 0–1).
 // `ancho` es el peso relativo de la columna en el PDF y los caracteres en Excel.
@@ -48,6 +56,12 @@ const notaExpediente = (ciclo, periodo) =>
     ? `Con expediente: alumnos con Expediente Integral del ciclo ${ciclo} entregado ${textoPeriodo(periodo)}.`
     : `Con expediente: alumnos con Expediente Integral activo en el ciclo ${ciclo}.`;
 
+const notaSinPlantel = (k) =>
+  `${k.toLocaleString('es-MX')} alumnos activos tienen un CCT que no está en el catálogo de escuelas: se cuentan en el renglón "${SIN_PLANTEL}".`;
+
+// "% del padrón" de cada renglón: fracciones que suman exactamente 100.0% (mayor residuo).
+const porcentajesDelPadron = (alumnos, total) => repartirFracciones(alumnos, total);
+
 async function padron(ciclo, periodo = null) {
   const exp = conExpediente(ciclo, periodo);
   const [filas] = await pool.query(
@@ -61,23 +75,24 @@ async function padron(ciclo, periodo = null) {
       ORDER BY e.localidad, e.nombre`,
     exp.params
   );
-  const [[{ sinPlantel }]] = await pool.query(
-    `SELECT COUNT(*) AS sinPlantel FROM beneficiarios b
-      WHERE b.activo = 1 AND NOT EXISTS (SELECT 1 FROM escuelas e WHERE e.cct = b.escuela_cct)`
-  );
+  const corte = await padronAlCorte(exp);
+  const sp = corte.sinPlantel;
   const datos = filas.map((f) => [f.cct, f.nombre, f.localidad, f.ruta || '', f.nivel, f.turno, n(f.alumnos), n(f.curp_completa), n(f.con_expediente)]);
+  const planteles = datos.length;
+  const conAlumnos = datos.filter((f) => f[6] > 0).length;
+  if (sp.alumnos) datos.push(['', SIN_PLANTEL, '', '', '', '', sp.alumnos, sp.curp, sp.conExpediente]);
   const suma = (i) => datos.reduce((s, f) => s + f[i], 0);
   const alumnos = suma(6);
-  const conAlumnos = datos.filter((f) => f[6] > 0).length;
   const notas = [
     notaExpediente(ciclo, periodo),
     'Con CURP: alumnos con CURP capturada (se guarda cifrada; no implica validación ante RENAPO).',
   ];
-  if (n(sinPlantel)) notas.push(`${n(sinPlantel)} alumnos activos tienen un CCT que no está en el catálogo de escuelas y no aparecen en este desglose.`);
+  if (sp.alumnos) notas.push(notaSinPlantel(sp.alumnos));
   if (notaCiclo(ciclo)) notas.push(notaCiclo(ciclo));
   return {
     filas: datos,
-    totales: ['TOTAL', `${datos.length} planteles`, '', '', '', '', alumnos, suma(7), suma(8)],
+    totales: ['TOTAL', `${planteles} planteles`, '', '', '', '', alumnos, suma(7), suma(8)],
+    base: { alumnos: corte.activos, columna: 'Alumnos' },
     notas,
     indicador: { etiqueta: 'Matrícula registrada', valor: `${alumnos.toLocaleString('es-MX')} alumnos`, detalle: `${conAlumnos} de ${datos.length} planteles con alumnos` },
   };
@@ -95,15 +110,18 @@ async function grados() {
       GROUP BY b.grado
       ORDER BY b.grado IS NULL OR b.grado = '', CAST(b.grado AS UNSIGNED)`
   );
-  const total = filas.reduce((s, f) => s + n(f.alumnos), 0);
-  const datos = filas.map((f) => [
+  const corte = await padronAlCorte();
+  const total = corte.activos;
+  const pct = porcentajesDelPadron(filas.map((f) => n(f.alumnos)), total);
+  const datos = filas.map((f, i) => [
     f.grado ? `${f.grado}°` : 'Sin grado',
-    n(f.planteles), n(f.grupos), n(f.mujeres), n(f.hombres), n(f.alumnos), fraccion(n(f.alumnos), total),
+    n(f.planteles), n(f.grupos), n(f.mujeres), n(f.hombres), n(f.alumnos), pct[i],
   ]);
   const suma = (i) => datos.reduce((s, f) => s + f[i], 0);
   return {
     filas: datos,
     totales: ['TOTAL', '', suma(2), suma(3), suma(4), total, total ? 1 : 0],
+    base: { alumnos: total, columna: 'Alumnos' },
     notas: [
       'Planteles y grupos se cuentan por grado: un plantel con varios grados aparece en cada uno.',
       'Grupos: combinaciones distintas de CCT y grupo capturadas en el padrón.',
@@ -122,20 +140,27 @@ async function somatometria() {
        FROM beneficiarios b
       WHERE b.activo = 1`
   );
-  const total = n(r.total);
+  // Base declarada: el TOTAL son los alumnos INSCRITOS activos al corte (el padrón). Los
+  // cuatro renglones (incluido "Sin medición") lo suman. "% del padrón" usa esa base;
+  // "% de evaluados" usa solo a los alumnos con peso y talla.
+  const corte = await padronAlCorte();
+  const total = corte.activos;
   const evaluados = n(r.evaluados);
-  const fila = (clasificacion, rango, alumnos, deEvaluados = true) => [
-    clasificacion, rango, alumnos, deEvaluados ? fraccion(alumnos, evaluados) : '', fraccion(alumnos, total),
+  const cantidades = [n(r.bajo), n(r.normal), n(r.sobrepeso), total - evaluados];
+  const delPadron = repartirFracciones(cantidades, total);
+  const deEvaluados = repartirFracciones(cantidades.slice(0, 3), evaluados);
+  const clases = [
+    ['Bajo peso', 'IMC < 15.0'],
+    ['Peso normal', 'IMC 15.0 – 19.9'],
+    ['Sobrepeso', 'IMC de 20.0 o más'],
+    ['Sin medición', 'Sin peso o talla'],
   ];
   return {
-    filas: [
-      fila('Bajo peso', 'IMC < 15.0', n(r.bajo)),
-      fila('Peso normal', 'IMC 15.0 – 19.9', n(r.normal)),
-      fila('Sobrepeso', 'IMC de 20.0 o más', n(r.sobrepeso)),
-      fila('Sin medición', 'Sin peso o talla', total - evaluados, false),
-    ],
-    totales: ['TOTAL', '', total, evaluados ? 1 : 0, total ? 1 : 0],
+    filas: clases.map(([clasificacion, rango], i) => [clasificacion, rango, cantidades[i], i < 3 ? deEvaluados[i] : '', delPadron[i]]),
+    totales: ['TOTAL', 'Inscritos activos al corte', total, evaluados ? 1 : 0, total ? 1 : 0],
+    base: { alumnos: total, columna: 'Alumnos' },
     notas: [
+      `Base del reporte: ${total.toLocaleString('es-MX')} alumnos inscritos activos al corte (100% de "% del padrón"). "% de evaluados" usa como base a los ${evaluados.toLocaleString('es-MX')} alumnos con peso y talla.`,
       'IMC = peso (kg) / talla (m)². Cortes del semáforo del sistema (los mismos de Búsqueda Avanzada).',
       'Es un tamizaje orientativo: no sustituye la valoración IMC-para-la-edad y sexo de la OMS por personal de salud.',
       `Solo ${evaluados.toLocaleString('es-MX')} de ${total.toLocaleString('es-MX')} alumnos activos tienen peso y talla capturados.`,
@@ -157,16 +182,23 @@ async function localidades() {
       GROUP BY 1
       ORDER BY alumnos DESC, localidad`
   );
-  const total = filas.reduce((s, f) => s + n(f.alumnos), 0);
-  const datos = filas.map((f) => [
-    f.localidad, n(f.planteles), n(f.preescolar), n(f.primaria), n(f.secundaria), n(f.alumnos), fraccion(n(f.alumnos), total),
-  ]);
+  const corte = await padronAlCorte();
+  const sp = corte.sinPlantel;
+  const total = corte.activos;
+  const localidadesCatalogo = filas.length;
+  const renglones = filas.map((f) => [f.localidad, n(f.planteles), n(f.preescolar), n(f.primaria), n(f.secundaria), n(f.alumnos)]);
+  if (sp.alumnos) renglones.push([SIN_PLANTEL, 0, 0, 0, 0, sp.alumnos]);
+  const pct = porcentajesDelPadron(renglones.map((f) => f[5]), total);
+  const datos = renglones.map((f, i) => [...f, pct[i]]);
   const suma = (i) => datos.reduce((s, f) => s + f[i], 0);
+  const notas = ['Localidad y nivel según el catálogo de escuelas cargado del padrón DIFEM.'];
+  if (sp.alumnos) notas.push(notaSinPlantel(sp.alumnos));
   return {
     filas: datos,
-    totales: [`TOTAL (${datos.length} localidades)`, suma(1), suma(2), suma(3), suma(4), total, total ? 1 : 0],
-    notas: ['Localidad y nivel según el catálogo de escuelas cargado del padrón DIFEM.'],
-    indicador: { etiqueta: 'Localidades atendidas', valor: `${datos.length} localidades`, detalle: `${suma(1)} planteles en el municipio` },
+    totales: [`TOTAL (${localidadesCatalogo} localidades)`, suma(1), suma(2), suma(3), suma(4), suma(5), total ? 1 : 0],
+    base: { alumnos: total, columna: 'Alumnos' },
+    notas,
+    indicador: { etiqueta: 'Localidades atendidas', valor: `${localidadesCatalogo} localidades`, detalle: `${suma(1)} planteles en el municipio` },
   };
 }
 
@@ -189,26 +221,32 @@ async function turnos(ciclo, periodo = null) {
       ORDER BY turno_escolar = 'Sin turno', alumnos DESC, turno_escolar`,
     exp.params
   );
-  const total = filas.reduce((s, f) => s + n(f.alumnos), 0);
-  const datos = filas.map((f) => [
-    f.turno_escolar, n(f.planteles), n(f.alumnos), n(f.mujeres), n(f.hombres), n(f.con_expediente),
-    fraccion(n(f.con_expediente), n(f.alumnos)), fraccion(n(f.alumnos), total),
-  ]);
+  const corte = await padronAlCorte(exp);
+  const sp = corte.sinPlantel;
+  const total = corte.activos;
+  const turnosCatalogo = filas.length;
+  const renglones = filas.map((f) => [f.turno_escolar, n(f.planteles), n(f.alumnos), n(f.mujeres), n(f.hombres), n(f.con_expediente)]);
+  if (sp.alumnos) renglones.push([SIN_PLANTEL, 0, sp.alumnos, sp.mujeres, sp.hombres, sp.conExpediente]);
+  const pct = porcentajesDelPadron(renglones.map((f) => f[2]), total);
+  // "% con expediente" de cada turno: con expediente / alumnos de ese turno.
+  const datos = renglones.map((f, i) => [...f, fraccion(f[5], f[2]), pct[i]]);
   const suma = (i) => datos.reduce((s, f) => s + f[i], 0);
   const totalConExpediente = suma(5);
   const notas = [
     'Turno según el catálogo de escuelas cargado del padrón DIFEM (o capturado en el alta del plantel).',
     notaExpediente(ciclo, periodo),
   ];
+  if (sp.alumnos) notas.push(notaSinPlantel(sp.alumnos));
   if (notaCiclo(ciclo)) notas.push(notaCiclo(ciclo));
   const principal = datos[0];
   return {
     filas: datos,
-    totales: [`TOTAL (${datos.length} turnos)`, suma(1), total, suma(3), suma(4), totalConExpediente, fraccion(totalConExpediente, total), total ? 1 : 0],
+    totales: [`TOTAL (${turnosCatalogo} turnos)`, suma(1), suma(2), suma(3), suma(4), totalConExpediente, fraccion(totalConExpediente, total), total ? 1 : 0],
+    base: { alumnos: total, columna: 'Alumnos' },
     notas,
     indicador: {
       etiqueta: 'Turnos atendidos',
-      valor: `${datos.length} turno${datos.length === 1 ? '' : 's'}`,
+      valor: `${turnosCatalogo} turno${turnosCatalogo === 1 ? '' : 's'}`,
       detalle: principal ? `${principal[0]}: ${(principal[7] * 100).toFixed(1)}% de la matrícula` : 'Sin planteles',
     },
   };
@@ -230,11 +268,14 @@ async function rutas(ciclo, periodo = null) {
       ORDER BY ruta_distribucion = 'Sin ruta', ruta_distribucion`,
     exp.params
   );
-  const total = filas.reduce((s, f) => s + n(f.alumnos), 0);
-  const datos = filas.map((f) => [
-    f.ruta_distribucion, n(f.planteles), n(f.localidades), n(f.alumnos), n(f.con_expediente),
-    fraccion(n(f.con_expediente), n(f.alumnos)), fraccion(n(f.alumnos), total),
-  ]);
+  const corte = await padronAlCorte(exp);
+  const sp = corte.sinPlantel;
+  const total = corte.activos;
+  const renglones = filas.map((f) => [f.ruta_distribucion, n(f.planteles), n(f.localidades), n(f.alumnos), n(f.con_expediente)]);
+  if (sp.alumnos) renglones.push([SIN_PLANTEL, 0, 0, sp.alumnos, sp.conExpediente]);
+  const pct = porcentajesDelPadron(renglones.map((f) => f[3]), total);
+  // "% con expediente" de cada ruta: con expediente / alumnos de esa ruta.
+  const datos = renglones.map((f, i) => [...f, fraccion(f[4], f[3]), pct[i]]);
   const suma = (i) => datos.reduce((s, f) => s + f[i], 0);
   const conExp = suma(4);
   const sinRuta = datos.find((f) => f[0] === 'Sin ruta');
@@ -243,11 +284,13 @@ async function rutas(ciclo, periodo = null) {
     notaExpediente(ciclo, periodo),
   ];
   if (sinRuta) notas.push(`${sinRuta[1]} plantel(es) aún no tienen ruta asignada.`);
+  if (sp.alumnos) notas.push(notaSinPlantel(sp.alumnos));
   if (notaCiclo(ciclo)) notas.push(notaCiclo(ciclo));
-  const conRuta = datos.filter((f) => f[0] !== 'Sin ruta').length;
+  const conRuta = datos.filter((f) => f[0] !== 'Sin ruta' && f[0] !== SIN_PLANTEL).length;
   return {
     filas: datos,
-    totales: [`TOTAL (${conRuta} rutas)`, suma(1), '', total, conExp, fraccion(conExp, total), total ? 1 : 0],
+    totales: [`TOTAL (${conRuta} rutas)`, suma(1), '', suma(3), conExp, fraccion(conExp, total), total ? 1 : 0],
+    base: { alumnos: total, columna: 'Alumnos' },
     notas,
     indicador: {
       etiqueta: 'Rutas de distribución',
