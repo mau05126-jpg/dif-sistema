@@ -8,6 +8,7 @@ import { MIME_REPORTE, generarPdf, generarXlsx } from './archivoReporte.js';
 import { sha256De } from '../utils/almacenDocumentos.js';
 import { actorDe, registrarAuditoria } from './auditoria.js';
 import { validarCuadre } from './cuadreReporte.js';
+import { padronAlCorte } from './padronCorte.js';
 
 // Emisión de archivos oficiales (PDF / XLSX) con folio, SHA-256 y auditoría.
 // La usan los Reportes Oficiales (controllers/reportesController.js) y las
@@ -67,8 +68,11 @@ export async function emitir(req, { reporte, obtenerDatos, formato, ciclo, perio
     // Si el detalle no suma los totales (o la base del padrón), se cancela todo: sin archivo,
     // sin folio y sin evento de auditoría (el rollback borra el INSERT).
     validarCuadre(reporte, datos);
+    // Padrón al corte (pie de cada página): la base declarada del reporte o, en los
+    // listados, el conteo de alumnos activos en la misma transacción.
+    const padronTotal = datos.base ? datos.base.alumnos : (await padronAlCorte(null, conn)).activos;
     const buffer = await FORMATOS[formato](reporte, datos, {
-      folio, ciclo, periodo, subtitulo, fecha, autor: req.user.nombre, rol: req.user.rol,
+      folio, ciclo, periodo, subtitulo, fecha, autor: req.user.nombre, rol: req.user.rol, padronTotal,
     });
     await writeFile(rutaReporte(archivo), buffer, { flag: 'wx' });
     escrito = true;

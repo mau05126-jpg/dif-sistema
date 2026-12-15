@@ -25,6 +25,7 @@
     "mysql2": "^3.24.4",
     "pdf-parse": "^2.4.5",
     "pdfkit": "^0.15.2",
+    "qrcode": "^1.5.4",
     "tesseract.js": "^6.0.1"
   }
 }

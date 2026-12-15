@@ -1,3 +1,4 @@
+import QRCode from 'qrcode';
 import { TEMA as T } from './theme.js';
 import { alineacion, emisor, esSiNo, esVacio, fechaHoraCorta, textoCelda, textoPeriodo, textoSeguro as S } from './formato.js';
 
@@ -95,11 +96,15 @@ export function PdfHeader(ctx) {
   const alto = T.logo.alto;
   const anchoEsc = alto * T.logos.proporcionEscudo;
   const anchoDif = T.logo.altoDif * T.logos.proporcionDif;
+  // Esquina superior derecha: QR del folio; el logo DIF va a su izquierda.
+  const ladoQr = T.qr.lado;
+  const anchoDer = anchoDif + T.qr.separacion + ladoQr;
   doc.image(T.logos.escudo, izq, yL, { height: alto });
-  doc.image(T.logos.dif, izq + ancho - anchoDif, yL + (alto - T.logo.altoDif) / 2, { height: T.logo.altoDif });
+  doc.image(T.logos.dif, izq + ancho - anchoDer, yL + (alto - T.logo.altoDif) / 2, { height: T.logo.altoDif });
+  qrFolio(doc, meta.folio, izq + ancho - ladoQr, yL + (alto - ladoQr) / 2, ladoQr);
 
   // Bloque institucional centrado en la hoja (mismo espacio libre a ambos lados).
-  const libre = Math.max(anchoEsc, anchoDif) + T.espacio.m;
+  const libre = Math.max(anchoEsc, anchoDer) + T.espacio.m;
   const xC = izq + libre;
   const wC = ancho - 2 * libre;
   const renglones = [
@@ -111,7 +116,11 @@ export function PdfHeader(ctx) {
   const altoBloque = renglones.reduce((s, r) => s + r[2] * 1.16, 0) + sep * (renglones.length - 1);
   let y = yL + (alto - altoBloque) / 2;
   for (const [texto, tipo, tam, color, espaciado] of renglones) {
-    fuente(doc, tipo, tam, color).text(S(texto), xC, y, { width: wC, align: 'center', characterSpacing: espaciado, lineBreak: false, ellipsis: true });
+    // Texto completo: si no cabe en el ancho, se reduce el tamaño (nunca "…").
+    doc.font(T.fuente[tipo]).fontSize(tam);
+    const w = doc.widthOfString(S(texto), { characterSpacing: espaciado });
+    const ajustado = w > wC ? (tam * wC) / w : tam;
+    fuente(doc, tipo, ajustado, color).text(S(texto), xC, y + (tam - ajustado) / 2, { width: wC, align: 'center', characterSpacing: espaciado, lineBreak: false });
     y += tam * 1.16 + sep;
   }
 
@@ -156,10 +165,17 @@ export function PdfFooter(ctx, pagina, total) {
   const margen = doc.page.margins.bottom;
   doc.page.margins.bottom = 0; // escribir dentro del margen sin que pdfkit abra otra página
   // Dentro del marco: entre el área de contenido y el relleno inferior.
-  const y = doc.page.height - T.pagina.margen.inferior + T.pagina.pie.alto - T.tamano.nota - 1;
-  linea(ctx, doc.page.height - T.pagina.margen.inferior + 2, C.linea, T.linea.regla);
+  const base = doc.page.height - T.pagina.margen.inferior;
+  const y = base + T.pagina.pie.alto - T.tamano.nota - 1;
+  linea(ctx, base + 2, C.linea, T.linea.regla);
+  // Renglón 1: el padrón al corte (misma base en todos los reportes) y el total de este.
+  const cifras = [
+    typeof meta.padronTotal === 'number' ? `Padrón total al corte: ${meta.padronTotal.toLocaleString('es-MX')} alumnos` : null,
+    `Total de este reporte: ${ctx.totalReporte}`,
+  ].filter(Boolean).join('   ·   ');
+  fuente(doc, 'negrita', T.tamano.nota, C.estado).text(S(cifras), izq, base + 6, { width: ancho, lineBreak: false });
   fuente(doc, 'normal', T.tamano.nota, C.secundario);
-  doc.text(S(`${T.institucion.difCompleto} · Formato ${reporte.ref} · Folio ${meta.folio}`), izq, y, { width: ancho - 80, lineBreak: false, ellipsis: true });
+  doc.text(S(`${T.institucion.difCompleto} · Formato ${reporte.ref} · Folio ${meta.folio}`), izq, y, { width: ancho - 80, lineBreak: false });
   doc.text(`Página ${pagina} de ${total}`, izq, y, { width: ancho, align: 'right', lineBreak: false });
   doc.page.margins.bottom = margen;
 }
@@ -467,6 +483,72 @@ export function PdfNotes(ctx, notas) {
     });
     doc.x = izq;
     doc.y = y0 + alto; // termina exactamente donde se calculó (el plan de páginas depende de ello)
+  };
+  return { alto, dibujar };
+}
+
+// ───────────── QR del folio (vectorial: módulos como rectángulos) ─────────────
+export function qrFolio(doc, folio, x, y, lado) {
+  const { size, data } = QRCode.create(String(folio), { errorCorrectionLevel: 'M' }).modules;
+  const m = lado / size;
+  doc.save();
+  for (let f = 0; f < size; f++) {
+    for (let c = 0; c < size; c++) if (data[f * size + c]) doc.rect(x + c * m, y + f * m, m + 0.02, m + 0.02);
+  }
+  doc.fill('#000000').restore();
+}
+
+// ───────────── "Total de este reporte" (pie): alumnos si declara base, si no renglones ─────────────
+export function totalDelReporte(datos) {
+  const n = (v) => v.toLocaleString('es-MX');
+  if (datos.base) return `${n(datos.base.alumnos)} alumnos`;
+  const unidad = (datos.totales || []).map((v) => (typeof v === 'string' ? v.match(/^\s*[\d.,]+\s+(\S.*)$/)?.[1] : null)).find(Boolean) || 'registros';
+  return `${n(datos.filas.length)} ${unidad}`;
+}
+
+// ───────────── Gráfica de barras horizontales (REP-GRD, REP-NUT, REP-TUR) ─────────────
+export function PdfBarChart(ctx, reporte, datos) {
+  const { doc, izq, ancho } = ctx;
+  const clave = Object.keys(T.graficas).find((k) => reporte.ref.startsWith(k));
+  if (!clave || !datos.filas.length) return { alto: 0, dibujar: () => {} };
+  const g = T.graficas[clave];
+  const col = (t) => reporte.columnas.findIndex((c) => c.titulo === t);
+  const [iE, iV, iP] = [col(g.etiqueta), col(g.valor), col(g.porcentaje)];
+  if (iE < 0 || iV < 0) return { alto: 0, dibujar: () => {} };
+  const barras = datos.filas.map((f) => ({
+    etiqueta: S(textoCelda(f[iE], 'texto') || T.vacio),
+    valor: Number(f[iV]) || 0,
+    pct: iP >= 0 && typeof f[iP] === 'number' ? f[iP] : null,
+  }));
+  const max = Math.max(1, ...barras.map((b) => b.valor));
+  const pad = T.espacio.m;
+  const altoBarra = 9;
+  const paso = altoBarra + 5;
+  const altoTitulo = T.tamano.nota + T.espacio.s;
+  const alto = pad + altoTitulo + barras.length * paso + pad - 4;
+  const dibujar = () => {
+    const y0 = doc.y;
+    doc.rect(izq, y0, ancho, alto).lineWidth(T.linea.regla).strokeColor(C.lineaSuave).stroke();
+    fuente(doc, 'negrita', T.tamano.nota, C.secundario).text(S(g.titulo).toUpperCase(), izq + pad, y0 + pad, { characterSpacing: 0.5, lineBreak: false });
+    doc.font(T.fuente.normal).fontSize(T.tamano.texto);
+    const wEtiqueta = Math.min(ancho * 0.3, Math.max(...barras.map((b) => doc.widthOfString(b.etiqueta))) + T.espacio.m);
+    const textoValor = (b) => `${b.valor.toLocaleString('es-MX')}${b.pct === null ? '' : `  (${(b.pct * 100).toFixed(1)}%)`}`;
+    doc.font(T.fuente.negrita);
+    const wValor = Math.max(...barras.map((b) => doc.widthOfString(textoValor(b)))) + T.espacio.s;
+    const x0 = izq + pad + wEtiqueta;
+    const wMax = ancho - 2 * pad - wEtiqueta - wValor;
+    let y = y0 + pad + altoTitulo;
+    for (const b of barras) {
+      const w = (b.valor / max) * wMax;
+      fuente(doc, 'normal', T.tamano.texto, C.texto).text(b.etiqueta, izq + pad, y + (altoBarra - T.tamano.texto) / 2, { width: wEtiqueta - T.espacio.s, lineBreak: false });
+      if (w > 0) doc.rect(x0, y, Math.max(w, 1), altoBarra).fill(C.primario);
+      fuente(doc, 'negrita', T.tamano.texto, C.texto).text(textoValor(b), x0 + w + T.espacio.xs, y + (altoBarra - T.tamano.texto) / 2, { lineBreak: false });
+      y += paso;
+    }
+    // Eje: línea base donde nacen las barras.
+    doc.moveTo(x0, y0 + pad + altoTitulo - 2).lineTo(x0, y - paso + altoBarra + 2).lineWidth(T.linea.regla).strokeColor(C.linea).stroke();
+    doc.x = izq;
+    doc.y = y0 + alto;
   };
   return { alto, dibujar };
 }

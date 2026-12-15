@@ -34,8 +34,8 @@ export const TEMA = {
     marco: 6 * MM, // del borde de la hoja al marco
     relleno: 4 * MM, // del marco al texto
     // Contenido a 10 mm del borde (6 + 4). Abajo, además, el pie (dentro del marco).
-    margen: { lateral: 10 * MM, superior: 10 * MM, inferior: 10 * MM + 14 },
-    pie: { alto: 14 },
+    margen: { lateral: 10 * MM, superior: 10 * MM, inferior: 10 * MM + 26 },
+    pie: { alto: 26 }, // dos renglones: padrón al corte / total del reporte, y folio + página
     // Hoja horizontal si hay más de 6 columnas o alguna de texto largo.
     maxColumnasVertical: 6,
   },
@@ -87,6 +87,7 @@ export const TEMA = {
   celda: { rellenoX: 3.5, rellenoY: 3 },
   folio: { ancho: 142, alto: 40 },
   contador: { reserva: 12 }, // renglón "Mostrando N–M de TOTAL" al pie del área de contenido
+  qr: { lado: 15 * MM, separacion: 2 * MM }, // QR del folio, esquina superior derecha de la página 1
   compacto: { alto: 26 }, // encabezado de una línea en las páginas 2 en adelante
 
   vacio: 'Sin dato',
@@ -136,6 +137,13 @@ export const TEMA = {
         { clave: 'Fecha de entrega', titulo: 'Fecha de entrega', presencia: ['Con fecha', 'Sin fecha'] },
       ],
     },
+  },
+  // Gráfica de barras (PDF) bajo la tabla: una barra por renglón, escala común, valor y %
+  // escritos al final de cada barra. Clave = prefijo del formato.
+  graficas: {
+    'REP-GRD': { titulo: 'Alumnos por grado', etiqueta: 'Grado', valor: 'Alumnos', porcentaje: '% del padrón' },
+    'REP-NUT': { titulo: 'Alumnos por estado nutricional', etiqueta: 'Clasificación', valor: 'Alumnos', porcentaje: '% del padrón' },
+    'REP-TUR': { titulo: 'Alumnos por turno', etiqueta: 'Turno', valor: 'Alumnos', porcentaje: '% del padrón' },
   },
   marcaAgua: 'DATOS DE PRUEBA',
 };

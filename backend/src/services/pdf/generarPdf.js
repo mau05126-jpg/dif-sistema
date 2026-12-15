@@ -1,6 +1,6 @@
 import PDFDocument from 'pdfkit';
 import { TEMA as T } from './theme.js';
-import { PdfCompactHeader, PdfFooter, PdfFrame, PdfHeader, PdfNotes, PdfPageCounter, PdfSummaryBox, PdfTable, PdfWatermark } from './componentes.js';
+import { PdfBarChart, totalDelReporte, PdfCompactHeader, PdfFooter, PdfFrame, PdfHeader, PdfNotes, PdfPageCounter, PdfSummaryBox, PdfTable, PdfWatermark } from './componentes.js';
 
 // Arma el PDF de cualquier Reporte Oficial o listado nominal con el tema único (theme.js):
 // marco en todas las páginas; encabezado completo en la página 1 y compacto (una línea) en
@@ -82,6 +82,7 @@ export function generarPdf(reporte, datos, meta) {
       reporte,
       meta,
       limite: () => doc.page.height - M.inferior - T.contador.reserva,
+      totalReporte: totalDelReporte(datos),
     };
     const tabla = PdfTable(ctx, vista);
     const paginas = []; // por página: { desde, hasta } de los renglones de la tabla
@@ -114,11 +115,21 @@ export function generarPdf(reporte, datos, meta) {
     tabla.cerrar();
     verificarPaginacion(paginas, dibujadas, vista.filas.length);
 
+    const espacio = T.espacio.l;
+    const notas = PdfNotes(ctx, datos.notas);
+    const grafica = PdfBarChart(ctx, reporte, datos);
+
+    // La gráfica (si el formato la lleva) va enseguida de la tabla, o al inicio de la página
+    // siguiente si no cabe.
+    if (grafica.alto) {
+      if (doc.y + espacio + grafica.alto > ctx.limite()) nuevaPagina(false);
+      doc.y += espacio;
+      grafica.dibujar();
+    }
+
     // Resumen y notas van juntos en una página: donde termina la tabla si caben; si no, con el
     // resumen reducido (6 renglones por desglose); si no, en una página nueva (completos o
     // reducidos). Solo si ni así caben se separan.
-    const espacio = T.espacio.l;
-    const notas = PdfNotes(ctx, datos.notas);
     const grupo = (max) => {
       const bloques = [PdfSummaryBox(ctx, reporte, datos, max), notas].filter((b) => b.alto);
       return { bloques, alto: bloques.reduce((s, b) => s + espacio + b.alto, 0) };

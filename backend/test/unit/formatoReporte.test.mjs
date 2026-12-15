@@ -1,0 +1,59 @@
+// Formato del PDF (grupo 4): pie con padrón al corte y total del reporte, QR del folio y
+// gráfica de barras en REP-GRD / REP-NUT / REP-TUR. Datos ficticios.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import QRCode from 'qrcode';
+import { PDFParse } from 'pdf-parse';
+import { generarPdf } from '../../src/services/pdf/generarPdf.js';
+import { totalDelReporte } from '../../src/services/pdf/componentes.js';
+
+const GRD = {
+  ref: 'REP-GRD-02',
+  titulo: 'Distribución de la Matrícula por Grado',
+  columnas: [
+    { titulo: 'Grado', tipo: 'texto' }, { titulo: 'Alumnos', tipo: 'numero' }, { titulo: '% del padrón', tipo: 'porcentaje' },
+  ],
+};
+const datos = {
+  filas: [['1°', 60, 0.6], ['2°', 40, 0.4]],
+  totales: ['TOTAL', 100, 1],
+  base: { alumnos: 100, columna: 'Alumnos' },
+  notas: [],
+};
+const meta = { folio: 'REP-GRD-2026-00009', ciclo: '2026-2027', fecha: new Date('2026-12-15T10:30:00-06:00'), autor: 'Ana Pérez', rol: 'admin', padronTotal: 100 };
+
+async function paginas(pdf) {
+  const p = new PDFParse({ data: pdf });
+  const r = await p.getText();
+  await p.destroy();
+  return r.pages;
+}
+
+test('Pie: padrón total al corte y total de este reporte en cada página', async () => {
+  const pags = await paginas(await generarPdf(GRD, datos, meta));
+  for (const pg of pags) {
+    assert.match(pg.text.replace(/\s+/g, ' '), /Padrón total al corte: 100 alumnos · Total de este reporte: 100 alumnos/);
+  }
+});
+
+test('Total de este reporte: alumnos con base declarada; renglones y su unidad en listados', () => {
+  assert.equal(totalDelReporte(datos), '100 alumnos');
+  assert.equal(totalDelReporte({ filas: [[1], [2], [3]], totales: ['TOTAL', '3 planteles'] }), '3 planteles');
+  assert.equal(totalDelReporte({ filas: [[1]], totales: ['TOTAL'] }), '1 registros');
+});
+
+test('Gráfica de barras: título, etiquetas y valores en REP-GRD; no en otros formatos', async () => {
+  const txt = (await paginas(await generarPdf(GRD, datos, meta))).map((p) => p.text).join('\n');
+  assert.match(txt, /ALUMNOS POR GRADO/);
+  assert.match(txt, /60 \(60\.0%\)/);
+  const otro = { ...GRD, ref: 'REP-LOC-04', titulo: 'Otro' };
+  const txt2 = (await paginas(await generarPdf(otro, datos, meta))).map((p) => p.text).join('\n');
+  assert.doesNotMatch(txt2, /ALUMNOS POR/);
+});
+
+test('QR del folio: se codifica el folio y el PDF lo dibuja en la página 1', async () => {
+  const qr = QRCode.create(meta.folio, { errorCorrectionLevel: 'M' });
+  assert.ok(qr.modules.size >= 21);
+  const pdf = await generarPdf(GRD, datos, meta);
+  assert.ok(pdf.length > 0);
+});

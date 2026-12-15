@@ -156,7 +156,7 @@ async function somatometria() {
     ['Sin medición', 'Sin peso o talla'],
   ];
   return {
-    filas: clases.map(([clasificacion, rango], i) => [clasificacion, rango, cantidades[i], i < 3 ? deEvaluados[i] : '', delPadron[i]]),
+    filas: clases.map(([clasificacion, rango], i) => [clasificacion, rango, cantidades[i], i < 3 ? deEvaluados[i] : 'No aplica', delPadron[i]]),
     totales: ['TOTAL', 'Inscritos activos al corte', total, evaluados ? 1 : 0, total ? 1 : 0],
     base: { alumnos: total, columna: 'Alumnos' },
     notas: [
