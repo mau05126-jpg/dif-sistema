@@ -140,6 +140,12 @@ export const TEMA = {
   },
   // Gráfica de barras (PDF) bajo la tabla: una barra por renglón, escala común, valor y %
   // escritos al final de cada barra. Clave = prefijo del formato.
+  // Indicador de avance (REP-ACT): círculo de color + texto (el color nunca va solo).
+  indicador: {
+    columna: 'Avance',
+    diametro: 6,
+    niveles: { Alto: '#2E7D32', Medio: '#B26A00', Bajo: '#C62828' },
+  },
   graficas: {
     'REP-GRD': { titulo: 'Alumnos por grado', etiqueta: 'Grado', valor: 'Alumnos', porcentaje: '% del padrón' },
     'REP-NUT': { titulo: 'Alumnos por estado nutricional', etiqueta: 'Clasificación', valor: 'Alumnos', porcentaje: '% del padrón' },

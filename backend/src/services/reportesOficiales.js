@@ -130,6 +130,73 @@ async function grados() {
   };
 }
 
+const COLS_NUT = (primeras) => [
+  ...primeras,
+  { titulo: 'Alumnos', tipo: 'numero' },
+  { titulo: 'Evaluados', tipo: 'numero' },
+  { titulo: 'Bajo peso', tipo: 'numero' },
+  { titulo: '% bajo peso', tipo: 'porcentaje' },
+  { titulo: 'Sobrepeso', tipo: 'numero' },
+  { titulo: '% sobrepeso', tipo: 'porcentaje' },
+];
+const cifrasNut = (g) => [g.alumnos, g.evaluados, g.bajo, fraccion(g.bajo, g.evaluados), g.sobrepeso, fraccion(g.sobrepeso, g.evaluados)];
+
+// Desglose de bajo peso y sobrepeso por plantel y por ruta (secciones de REP-NUT). Los
+// porcentajes de cada renglón usan como base a sus alumnos evaluados (con peso y talla).
+async function desgloseNutricional(totalAlumnos, bajo, sobrepeso) {
+  const [planteles] = await pool.query(
+    `SELECT e.cct, e.nombre, COALESCE(NULLIF(e.ruta, ''), 'Sin ruta') AS ruta,
+            COUNT(*) AS alumnos,
+            COALESCE(SUM(${CON_SOMATOMETRIA}), 0) AS evaluados,
+            COALESCE(SUM(${CON_SOMATOMETRIA} AND ${IMC} < 15), 0) AS bajo,
+            COALESCE(SUM(${CON_SOMATOMETRIA} AND ${IMC} >= 20), 0) AS sobrepeso
+       FROM beneficiarios b
+       LEFT JOIN escuelas e ON e.cct = b.escuela_cct
+      WHERE b.activo = 1
+      GROUP BY e.cct, e.nombre, ruta
+      ORDER BY e.cct IS NULL, ruta, e.nombre`
+  );
+  const grupos = planteles.map((f) => ({
+    cct: f.cct, nombre: f.cct ? f.nombre : SIN_PLANTEL, ruta: f.cct ? f.ruta : SIN_PLANTEL,
+    alumnos: n(f.alumnos), evaluados: n(f.evaluados), bajo: n(f.bajo), sobrepeso: n(f.sobrepeso),
+  }));
+  const rutas = new Map();
+  for (const g of grupos) {
+    const r = rutas.get(g.ruta) || { ruta: g.ruta, planteles: 0, alumnos: 0, evaluados: 0, bajo: 0, sobrepeso: 0 };
+    if (g.cct) r.planteles += 1;
+    for (const k of ['alumnos', 'evaluados', 'bajo', 'sobrepeso']) r[k] += g[k];
+    rutas.set(g.ruta, r);
+  }
+  const suma = (lista, k) => lista.reduce((s, g) => s + g[k], 0);
+  const tot = { alumnos: suma(grupos, 'alumnos'), evaluados: suma(grupos, 'evaluados'), bajo: suma(grupos, 'bajo'), sobrepeso: suma(grupos, 'sobrepeso') };
+  // Controles: cada desglose suma el padrón y los mismos bajo peso / sobrepeso del informe.
+  const controles = [
+    { columna: 'Alumnos', valor: totalAlumnos },
+    { columna: 'Bajo peso', valor: bajo },
+    { columna: 'Sobrepeso', valor: sobrepeso },
+  ];
+  const conPlantel = grupos.filter((g) => g.cct).length;
+  const listaRutas = [...rutas.values()];
+  return [
+    {
+      titulo: 'Bajo peso y sobrepeso por plantel',
+      hoja: 'Por plantel',
+      columnas: COLS_NUT([{ titulo: 'CCT', tipo: 'texto' }, { titulo: 'Escuela', tipo: 'texto' }, { titulo: 'Ruta', tipo: 'texto' }]),
+      filas: grupos.map((g) => [g.cct || '', g.nombre, g.ruta, ...cifrasNut(g)]),
+      totales: ['TOTAL', `${conPlantel} planteles`, '', ...cifrasNut(tot)],
+      controles,
+    },
+    {
+      titulo: 'Bajo peso y sobrepeso por ruta',
+      hoja: 'Por ruta',
+      columnas: COLS_NUT([{ titulo: 'Ruta', tipo: 'texto' }, { titulo: 'Planteles', tipo: 'numero' }]),
+      filas: listaRutas.map((r) => [r.ruta, r.planteles, ...cifrasNut(r)]),
+      totales: [`TOTAL (${listaRutas.length} rutas)`, conPlantel, ...cifrasNut(tot)],
+      controles,
+    },
+  ];
+}
+
 async function somatometria() {
   const [[r]] = await pool.query(
     `SELECT COUNT(*) AS total,
@@ -159,7 +226,9 @@ async function somatometria() {
     filas: clases.map(([clasificacion, rango], i) => [clasificacion, rango, cantidades[i], i < 3 ? deEvaluados[i] : 'No aplica', delPadron[i]]),
     totales: ['TOTAL', 'Inscritos activos al corte', total, evaluados ? 1 : 0, total ? 1 : 0],
     base: { alumnos: total, columna: 'Alumnos' },
+    secciones: await desgloseNutricional(total, cantidades[0], cantidades[2]),
     notas: [
+      'Desgloses por plantel y por ruta: "% bajo peso" y "% sobrepeso" usan como base a los alumnos evaluados de cada renglón.',
       `Base del reporte: ${total.toLocaleString('es-MX')} alumnos inscritos activos al corte (100% de "% del padrón"). "% de evaluados" usa como base a los ${evaluados.toLocaleString('es-MX')} alumnos con peso y talla.`,
       'IMC = peso (kg) / talla (m)². Cortes del semáforo del sistema (los mismos de Búsqueda Avanzada).',
       'Es un tamizaje orientativo: no sustituye la valoración IMC-para-la-edad y sexo de la OMS por personal de salud.',
@@ -302,11 +371,23 @@ async function rutas(ciclo, periodo = null) {
 
 // Actividad del periodo por plantel: altas, expedientes recibidos, evidencias del
 // plantel y bajas. Sin periodo explícito se usa el ciclo completo (agosto–julio).
+// Nivel de avance de expedientes (sobre el porcentaje ya redondeado a un decimal, el mismo
+// que se imprime): Alto ≥ 80%, Medio 50–79.9%, Bajo < 50%. Sin alumnos activos: sin nivel.
+export function nivelAvance(fraccionAvance, activos) {
+  if (!activos) return '';
+  const r = Math.round(fraccionAvance * 1000) / 1000;
+  return r >= 0.8 ? 'Alto' : r >= 0.5 ? 'Medio' : 'Bajo';
+}
+
 async function actividad(ciclo, periodo = null) {
   const rango = periodo || rangoDeCiclo(ciclo);
   const p = [rango.inicio, rango.fin];
+  // Avance: alumnos activos del plantel con Expediente Integral activo del ciclo.
+  const exp = conExpediente(ciclo, null);
   const [filas] = await pool.query(
     `SELECT e.cct, e.nombre, e.localidad, e.ruta, e.turno,
+            (SELECT COUNT(*) FROM beneficiarios b WHERE b.escuela_cct = e.cct AND b.activo = 1) AS activos,
+            (SELECT COUNT(*) FROM beneficiarios b WHERE b.escuela_cct = e.cct AND b.activo = 1 AND ${exp.sql}) AS con_expediente,
             (SELECT COUNT(*) FROM beneficiarios b
               WHERE b.escuela_cct = e.cct AND ${EN_PERIODO('b.creado_en')}) AS altas,
             (SELECT COUNT(*) FROM documentos d JOIN beneficiarios b ON b.id = d.beneficiario_id
@@ -321,14 +402,22 @@ async function actividad(ciclo, periodo = null) {
        FROM escuelas e
      HAVING altas + expedientes + evidencias + bajas > 0
       ORDER BY e.localidad, e.nombre`,
-    [...p, ...p, ...p, ...p]
+    [...exp.params, ...p, ...p, ...p, ...p]
   );
-  const datos = filas.map((f) => [f.cct, f.nombre, f.localidad, f.ruta || '', f.turno, n(f.altas), n(f.expedientes), n(f.evidencias), n(f.bajas)]);
+  const datos = filas.map((f) => {
+    const activos = n(f.activos);
+    const avance = fraccion(n(f.con_expediente), activos);
+    return [f.cct, f.nombre, f.localidad, f.ruta || '', f.turno, n(f.altas), n(f.expedientes), n(f.evidencias), n(f.bajas),
+      activos, activos ? avance : '', nivelAvance(avance, activos)];
+  });
   const suma = (i) => datos.reduce((s, f) => s + f[i], 0);
+  const conExpTotal = filas.reduce((s, f) => s + n(f.con_expediente), 0);
+  const avanceTotal = fraccion(conExpTotal, suma(9));
   return {
     filas: datos,
-    totales: ['TOTAL', `${datos.length} planteles con actividad`, '', '', '', suma(5), suma(6), suma(7), suma(8)],
+    totales: ['TOTAL', `${datos.length} planteles con actividad`, '', '', '', suma(5), suma(6), suma(7), suma(8), suma(9), avanceTotal, nivelAvance(avanceTotal, suma(9))],
     notas: [
+      `% avance de expedientes: alumnos activos del plantel con Expediente Integral activo del ciclo ${ciclo} / alumnos activos del plantel. Avance: Alto (80% o más), Medio (50% a 79.9%), Bajo (menos de 50%).`,
       `Periodo ${textoPeriodo(rango)}${periodo ? '' : ` (ciclo escolar ${ciclo} completo)`}.`,
       'Altas: alumnos dados de alta en el sistema en el periodo (padrón, registro manual o por PDF), según su plantel actual.',
       'Expedientes: Expedientes Integrales vigentes recibidos en el periodo; evidencias: documentos del plantel (recepción, actas CEAP, fotografías).',
@@ -479,6 +568,9 @@ export const REPORTES = [
       { titulo: 'Expedientes', tipo: 'numero', ancho: 10 },
       { titulo: 'Evidencias', tipo: 'numero', ancho: 10 },
       { titulo: 'Bajas', tipo: 'numero', ancho: 8 },
+      { titulo: 'Alumnos activos', tipo: 'numero', ancho: 9 },
+      { titulo: '% avance de expedientes', tipo: 'porcentaje', ancho: 11 },
+      { titulo: 'Avance', tipo: 'texto', ancho: 9 },
     ],
     consultar: actividad,
   },

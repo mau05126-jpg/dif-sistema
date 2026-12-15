@@ -57,3 +57,32 @@ test('QR del folio: se codifica el folio y el PDF lo dibuja en la página 1', as
   const pdf = await generarPdf(GRD, datos, meta);
   assert.ok(pdf.length > 0);
 });
+
+test('Grupo 5: indicador de avance y secciones de desglose en PDF y Excel', async () => {
+  const { generarXlsx } = await import('../../src/services/archivoReporte.js');
+  const ExcelJS = (await import('exceljs')).default;
+  const ACT = {
+    ref: 'REP-ACT-07',
+    titulo: 'Actividad del Periodo por Plantel',
+    columnas: [{ titulo: 'CCT', tipo: 'texto' }, { titulo: 'Alumnos activos', tipo: 'numero' }, { titulo: '% avance de expedientes', tipo: 'porcentaje' }, { titulo: 'Avance', tipo: 'texto' }],
+  };
+  const sec = {
+    titulo: 'Bajo peso y sobrepeso por ruta',
+    hoja: 'Por ruta',
+    columnas: [{ titulo: 'Ruta', tipo: 'texto' }, { titulo: 'Bajo peso', tipo: 'numero' }],
+    filas: [['R-01', 3], ['R-02', 2]],
+    totales: ['TOTAL', 5],
+  };
+  const d = { filas: [['15EPR0001X', 10, 0.9, 'Alto'], ['15EPR0002X', 10, 0.6, 'Medio']], totales: ['TOTAL', 20, 0.75, 'Medio'], notas: [], secciones: [sec] };
+  const txt = (await paginas(await generarPdf(ACT, d, meta))).map((p) => p.text).join('\n');
+  assert.match(txt, /Alto/);
+  assert.match(txt, /Medio/);
+  assert.match(txt, /BAJO PESO Y SOBREPESO POR RUTA/);
+  assert.match(txt, /TOTAL\s+5/);
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(await generarXlsx(ACT, d, meta));
+  assert.deepEqual(wb.worksheets.map((w) => w.name).slice(1), ['Por ruta']);
+  const valores = [];
+  wb.worksheets[0].eachRow((r) => valores.push(r.getCell(4).value));
+  assert.ok(valores.includes('● Alto') && valores.includes('● Medio'));
+});

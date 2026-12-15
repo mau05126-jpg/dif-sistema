@@ -3,6 +3,9 @@
 // cuadra, la emisión se cancela (no se genera PDF ni Excel, ni folio, ni auditoría).
 
 const UNIDADES = 1000; // porcentajes con un decimal: 100.0% = 1000 décimas
+// Columnas de reparto: sus renglones son partes de un todo y deben sumar 100.0%. Otras
+// columnas de porcentaje (p. ej. "% con expediente") son tasas por renglón y no se suman.
+export const COLUMNAS_REPARTO = new Set(['% del padrón', '% de evaluados']);
 
 /**
  * Reparte cantidades en fracciones (0–1) redondeadas a décimas de punto porcentual que
@@ -30,7 +33,7 @@ const errorCuadre = (reporte, detalle) =>
 /**
  * Valida un reporte antes de generar el archivo:
  * · cada columna numérica con total numérico: la suma del detalle es igual al total;
- * · cada columna de porcentaje cuyo total es 100%: el detalle suma exactamente 100.0%;
+ * · cada columna de reparto ("% del padrón", "% de evaluados"): el detalle suma 100.0%;
  * · si el reporte declara `base` (padrón al corte), su columna de alumnos suma esa base;
  * · la columna "No." (si existe) es consecutiva desde 1, sin huecos ni repetidos.
  * Lanza un error 409 si algo no cuadra.
@@ -45,7 +48,7 @@ export function validarCuadre(reporte, datos) {
     if (c.tipo === 'numero') {
       const suma = valores.reduce((s, v) => s + v, 0);
       if (suma !== total) throw errorCuadre(reporte, `la columna "${c.titulo}" suma ${suma} y el total declara ${total}`);
-    } else if (c.tipo === 'porcentaje' && total === 1 && valores.length) {
+    } else if (c.tipo === 'porcentaje' && COLUMNAS_REPARTO.has(c.titulo) && total === 1 && valores.length) {
       const decimas = valores.reduce((s, v) => s + Math.round(v * UNIDADES), 0);
       if (decimas !== UNIDADES) throw errorCuadre(reporte, `la columna "${c.titulo}" suma ${(decimas / 10).toFixed(1)}% en lugar de 100.0%`);
     }
@@ -55,6 +58,16 @@ export function validarCuadre(reporte, datos) {
     const suma = filas.reduce((s, f) => s + (typeof f[i] === 'number' ? f[i] : 0), 0);
     if (i < 0 || suma !== datos.base.alumnos) {
       throw errorCuadre(reporte, `el detalle suma ${suma} alumnos y el padrón al corte tiene ${datos.base.alumnos}`);
+    }
+  }
+  // Secciones adicionales (desgloses): cada una cuadra por sí misma y con sus controles.
+  for (const sec of datos.secciones || []) {
+    const sub = { ref: `${reporte.ref} (${sec.titulo})`, columnas: sec.columnas };
+    validarCuadre(sub, { filas: sec.filas, totales: sec.totales });
+    for (const { columna, valor } of sec.controles || []) {
+      const i = sec.columnas.findIndex((c) => c.titulo === columna);
+      const suma = sec.filas.reduce((s, f) => s + (typeof f[i] === 'number' ? f[i] : 0), 0);
+      if (i < 0 || suma !== valor) throw errorCuadre(sub, `la columna "${columna}" suma ${suma} y el informe declara ${valor}`);
     }
   }
   const iNo = columnas.findIndex((c) => c.titulo === 'No.');

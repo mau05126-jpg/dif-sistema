@@ -1,6 +1,6 @@
 import PDFDocument from 'pdfkit';
 import { TEMA as T } from './theme.js';
-import { PdfBarChart, totalDelReporte, PdfCompactHeader, PdfFooter, PdfFrame, PdfHeader, PdfNotes, PdfPageCounter, PdfSummaryBox, PdfTable, PdfWatermark } from './componentes.js';
+import { PdfSectionTitle, altoTituloSeccion, PdfBarChart, totalDelReporte, PdfCompactHeader, PdfFooter, PdfFrame, PdfHeader, PdfNotes, PdfPageCounter, PdfSummaryBox, PdfTable, PdfWatermark } from './componentes.js';
 
 // Arma el PDF de cualquier Reporte Oficial o listado nominal con el tema único (theme.js):
 // marco en todas las páginas; encabezado completo en la página 1 y compacto (una línea) en
@@ -85,12 +85,13 @@ export function generarPdf(reporte, datos, meta) {
       totalReporte: totalDelReporte(datos),
     };
     const tabla = PdfTable(ctx, vista);
+    let actual = tabla; // tabla en curso (la principal o la de una sección)
     const paginas = []; // por página: { desde, hasta } de los renglones de la tabla
     let dibujadas = 0;
 
     const nuevaPagina = (conTabla) => {
       if (paginas.length) {
-        tabla.cerrar();
+        actual.cerrar();
         doc.addPage();
       }
       paginas.push({ desde: null, hasta: null });
@@ -98,7 +99,7 @@ export function generarPdf(reporte, datos, meta) {
       if (paginas.length === 1) PdfHeader(ctx);
       else doc.y = T.pagina.margen.superior + T.compacto.alto; // se dibuja al final (lleva "Página X de Y")
       ctx.inicioContenido = doc.y;
-      if (conTabla) tabla.cabecera();
+      if (conTabla) actual.cabecera();
     };
 
     nuevaPagina(true);
@@ -125,6 +126,27 @@ export function generarPdf(reporte, datos, meta) {
       if (doc.y + espacio + grafica.alto > ctx.limite()) nuevaPagina(false);
       doc.y += espacio;
       grafica.dibujar();
+    }
+
+    // Secciones adicionales (desgloses, p. ej. REP-NUT por plantel y por ruta): cada una con
+    // su título, su encabezado (repetido en cada página) y su renglón de total al final.
+    for (const sec of datos.secciones || []) {
+      const vistaSec = { columnas: sec.columnas.map((c) => ({ titulo: c.titulo, clave: c.titulo, tipo: c.tipo })), filas: sec.filas };
+      const tablaSec = PdfTable(ctx, vistaSec);
+      const primera = sec.filas.length ? tablaSec.medirFila(sec.filas[0]).alto : 0;
+      const encabezado = T.tamano.encabezadoTabla * 2.4 + 2 * T.celda.rellenoY;
+      if (doc.y + espacio + altoTituloSeccion() + encabezado + primera > ctx.limite()) nuevaPagina(false);
+      doc.y += espacio;
+      PdfSectionTitle(ctx, sec.titulo);
+      actual = tablaSec;
+      tablaSec.cabecera();
+      const renglones = [...sec.filas.map((f) => [f, false]), ...(sec.totales ? [[sec.totales, true]] : [])];
+      renglones.forEach(([valores, esTotal], k) => {
+        const fila = tablaSec.medirFila(valores);
+        if (doc.y + fila.alto > ctx.limite()) nuevaPagina(true);
+        tablaSec.dibujarFila(fila, k % 2 === 1, esTotal);
+      });
+      tablaSec.cerrar();
     }
 
     // Resumen y notas van juntos en una página: donde termina la tabla si caben; si no, con el

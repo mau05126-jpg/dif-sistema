@@ -39,6 +39,9 @@ test('Validación: detecta descuadres de sumas, porcentajes, base y numeración'
   assert.throws(() => validarCuadre(rep, { ...ok, filas: [['A', 2, 0.667], ['B', 1, 0.334]] }), /100\.1%/);
   assert.throws(() => validarCuadre(rep, { ...ok, base: { alumnos: 5, columna: 'Alumnos' } }), /padrón al corte tiene 5/);
   assert.throws(() => validarCuadre(rep, { ...ok, totales: ['TOTAL', 4, 1] }), (e) => e.status === 409);
+  // Una tasa por renglón ("% con expediente") con total 100% no es un reparto: no se suma.
+  const tasa = { ref: 'REP-Y', columnas: [{ titulo: 'Ruta', tipo: 'texto' }, { titulo: '% con expediente', tipo: 'porcentaje' }] };
+  validarCuadre(tasa, { filas: [['R-01', 1], ['R-02', 1]], totales: ['TOTAL', 1] });
   const lista = { ref: 'LST-ALU-04', columnas: [{ titulo: 'No.', tipo: 'numero' }, { titulo: 'CURP', tipo: 'texto' }] };
   validarCuadre(lista, { filas: [[1, 'X'], [2, 'Y']], totales: ['TOTAL', '2 alumnos'] });
   assert.throws(() => validarCuadre(lista, { filas: [[1, 'X'], [3, 'Y']], totales: ['TOTAL', '2 alumnos'] }), /renglón 2 \(dice 3\)/);
@@ -62,7 +65,16 @@ test('REP-RUT: "% con expediente" por ruta, renglón "Sin plantel en catálogo" 
 });
 
 test('REP-NUT: total = inscritos activos; renglones suman el total; bases declaradas', async () => {
-  respuestas = [corte(1000), [/AS evaluados/, [{ total: 1000, evaluados: 900, bajo: 101, normal: 600, sobrepeso: 199 }]]];
+  // El desglose va primero: su consulta también contiene el patrón del padrón al corte.
+  respuestas = [
+    [/GROUP BY e\.cct, e\.nombre, ruta/, [
+      { cct: '15EPR0001X', nombre: 'Escuela Ficticia A', ruta: 'R-01', alumnos: 600, evaluados: 560, bajo: 60, sobrepeso: 120 },
+      { cct: '15EPR0002X', nombre: 'Escuela Ficticia B', ruta: 'R-01', alumnos: 380, evaluados: 330, bajo: 40, sobrepeso: 79 },
+      { cct: null, nombre: null, ruta: 'Sin ruta', alumnos: 20, evaluados: 10, bajo: 1, sobrepeso: 0 },
+    ]],
+    corte(1000),
+    [/AS evaluados/, [{ total: 1000, evaluados: 900, bajo: 101, normal: 600, sobrepeso: 199 }]],
+  ];
   const r = buscarReporte('somatometria');
   const d = await r.consultar('2026-2027');
   validarCuadre(r, d);
@@ -70,7 +82,14 @@ test('REP-NUT: total = inscritos activos; renglones suman el total; bases declar
   assert.equal(d.totales[1], 'Inscritos activos al corte');
   assert.equal(sumaDecimas(d.filas.map((f) => f[4])), 1000, '% del padrón');
   assert.equal(sumaDecimas(d.filas.slice(0, 3).map((f) => f[3])), 1000, '% de evaluados');
-  assert.match(d.notas[0], /Base del reporte: 1,000 alumnos inscritos activos al corte/);
+  assert.ok(d.notas.some((t) => /Base del reporte: 1,000 alumnos inscritos activos al corte/.test(t)));
+  assert.equal(d.filas[3][3], 'No aplica');
+  // Desgloses por plantel y por ruta: suman el padrón y los mismos bajo peso / sobrepeso.
+  const [porPlantel, porRuta] = d.secciones;
+  assert.deepEqual(porPlantel.filas.map((f) => f[1]), ['Escuela Ficticia A', 'Escuela Ficticia B', 'Sin plantel en catálogo']);
+  assert.deepEqual(porRuta.filas.map((f) => [f[0], f[1], f[2]]), [['R-01', 2, 980], ['Sin plantel en catálogo', 0, 20]]);
+  assert.equal(porPlantel.filas[0][6], 60 / 560);
+  assert.throws(() => validarCuadre(r, { ...d, secciones: [{ ...porRuta, controles: [{ columna: 'Bajo peso', valor: 100 }] }] }), /suma 101 y el informe declara 100/);
 });
 
 test('Todos los reportes de matrícula suman el mismo padrón al corte', async () => {
@@ -89,4 +108,28 @@ test('Todos los reportes de matrícula suman el mismo padrón al corte', async (
     const i = r.columnas.findIndex((c) => c.titulo === 'Alumnos');
     assert.equal(d.totales[i], activos, tipo);
   }
+});
+
+test('REP-ACT: % avance de expedientes por plantel e indicador Alto / Medio / Bajo', async () => {
+  const { nivelAvance } = await import('../../src/services/reportesOficiales.js');
+  assert.equal(nivelAvance(0.8, 10), 'Alto');
+  assert.equal(nivelAvance(0.7996, 10), 'Alto'); // se imprime 80.0%
+  assert.equal(nivelAvance(0.7994, 10), 'Medio');
+  assert.equal(nivelAvance(0.5, 10), 'Medio');
+  assert.equal(nivelAvance(0.499, 10), 'Bajo');
+  assert.equal(nivelAvance(0, 0), '');
+  respuestas = [[/AS con_expediente/, [
+    { cct: '15EPR0001X', nombre: 'A', localidad: 'L', ruta: 'R-01', turno: 'Matutino', activos: 40, con_expediente: 36, altas: 1, expedientes: 2, evidencias: 0, bajas: 0 },
+    { cct: '15EPR0002X', nombre: 'B', localidad: 'L', ruta: 'R-01', turno: 'Matutino', activos: 10, con_expediente: 6, altas: 0, expedientes: 1, evidencias: 1, bajas: 0 },
+    { cct: '15EPR0003X', nombre: 'C', localidad: 'L', ruta: '', turno: 'Vespertino', activos: 0, con_expediente: 0, altas: 0, expedientes: 0, evidencias: 1, bajas: 1 },
+  ]]];
+  const r = buscarReporte('actividad');
+  const d = await r.consultar('2026-2027');
+  validarCuadre(r, d);
+  const i = (t) => r.columnas.findIndex((c) => c.titulo === t);
+  assert.deepEqual(d.filas.map((f) => f[i('Avance')]), ['Alto', 'Medio', '']);
+  assert.deepEqual(d.filas.map((f) => f[i('% avance de expedientes')]), [0.9, 0.6, '']);
+  assert.equal(d.totales[i('Alumnos activos')], 50);
+  assert.equal(d.totales[i('% avance de expedientes')], 42 / 50);
+  assert.equal(d.totales[i('Avance')], 'Alto');
 });

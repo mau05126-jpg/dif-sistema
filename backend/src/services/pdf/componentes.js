@@ -212,6 +212,7 @@ export function PdfTable(ctx, vista) {
     const texto = S(textoCelda(v, c.tipo));
     if (texto === '') return { tipo: 'vacio', texto: T.vacio };
     if (c.clave === T.columnaEstado) return { tipo: 'insignia', texto, estilo: T.insignias[texto] || T.insignias.otro };
+    if (c.clave === T.indicador.columna && T.indicador.niveles[texto]) return { tipo: 'indicador', texto, color: T.indicador.niveles[texto] };
     return { tipo: 'texto', texto };
   };
 
@@ -228,8 +229,9 @@ export function PdfTable(ctx, vista) {
       const k = contenido(c, fila[i]);
       if (k.tipo === 'vacio') continue; // "Sin dato" usa toda la celda y puede ir en 2 renglones
       if (k.tipo === 'insignia') doc.font(T.fuente.negrita).fontSize(T.tamano.nota);
+      else if (k.tipo === 'indicador') doc.font(T.fuente.negrita).fontSize(tam);
       else doc.font(esMono(c) ? T.fuente.mono : T.fuente.normal).fontSize(tam);
-      const extra = k.tipo === 'insignia' ? 6 : 0;
+      const extra = k.tipo === 'insignia' ? 6 : k.tipo === 'indicador' ? T.indicador.diametro + 4 : 0;
       natural = Math.max(natural, doc.widthOfString(k.texto) + extra);
       for (const p of k.texto.split(/\s+/)) minimo = Math.max(minimo, doc.widthOfString(p) + extra);
     }
@@ -277,6 +279,9 @@ export function PdfTable(ctx, vista) {
       k.anchoInsignia = Math.min(w, doc.widthOfString(k.texto) + 6);
       k.altoTexto = doc.heightOfString(k.texto, { width: k.anchoInsignia - 6, align: 'center' });
       k.alto = k.altoTexto + 3;
+    } else if (k.tipo === 'indicador') {
+      doc.font(T.fuente.negrita).fontSize(tam);
+      k.alto = doc.heightOfString(k.texto, { width: w - T.indicador.diametro - 4 });
     } else {
       // Nombres, escuelas y tutores completos: el renglón crece lo necesario (nunca "…").
       doc.font(esMono(c) ? T.fuente.mono : T.fuente.normal).fontSize(tam);
@@ -324,14 +329,18 @@ export function PdfTable(ctx, vista) {
     inicioTramo = null;
   };
 
-  const dibujarFila = ({ celdas, alto }, par) => {
+  // `total`: renglón de totales de una sección (negritas sobre fondo suave).
+  const dibujarFila = ({ celdas, alto }, par, total = false) => {
     const y = doc.y;
-    if (par) doc.rect(izq, y, ancho, alto).fill(C.zebra);
+    if (total) doc.rect(izq, y, ancho, alto).fill(C.primarioSuave);
+    else if (par) doc.rect(izq, y, ancho, alto).fill(C.zebra);
     let x = izq;
     celdas.forEach((k, i) => {
       const c = cols[i];
       const w = anchos[i] - 2 * rx;
-      if (k.tipo === 'vacio') {
+      if (k.tipo === 'vacio' && total) {
+        // Celda sin total (p. ej. "Ruta" en el renglón TOTAL): en blanco, no es un dato faltante.
+      } else if (k.tipo === 'vacio') {
         doc.rect(x + 1, y + 1, anchos[i] - 2, alto - 2).fill(C.vacioFondo);
         fuente(doc, 'cursiva', k.tam, C.vacioTexto).text(k.texto, x + 1, y + (alto - k.alto) / 2, { width: anchos[i] - 2, align: 'center', lineBreak: false });
       } else if (k.tipo === 'insignia') {
@@ -339,9 +348,13 @@ export function PdfTable(ctx, vista) {
         const yI = y + (alto - k.alto) / 2;
         insignia(doc, x + rx, yI, k.anchoInsignia, k.alto, e);
         fuente(doc, 'negrita', T.tamano.nota, e.texto).text(k.texto, x + rx + 3, yI + 1.8, { width: k.anchoInsignia - 6, align: 'center' });
+      } else if (k.tipo === 'indicador') {
+        const d = T.indicador.diametro;
+        doc.circle(x + rx + d / 2, y + ry + tam * 0.55, d / 2).fill(k.color);
+        fuente(doc, 'negrita', tam, k.color).text(k.texto, x + rx + d + 4, y + ry, { width: w - d - 4 });
       } else {
         const siNo = esSiNo(k.texto);
-        doc.font(esMono(c) ? T.fuente.mono : T.fuente.normal).fontSize(tam).fillColor(siNo ? C.estado : C.texto);
+        doc.font(total ? T.fuente.negrita : esMono(c) ? T.fuente.mono : T.fuente.normal).fontSize(tam).fillColor(siNo ? C.estado : C.texto);
         doc.text(k.texto, x + rx, y + ry, { width: w, align: siNo ? 'center' : alinear(c, i) });
       }
       x += anchos[i];
@@ -552,3 +565,11 @@ export function PdfBarChart(ctx, reporte, datos) {
   };
   return { alto, dibujar };
 }
+
+// ───────────── Título de una sección adicional (desglose) ─────────────
+export function PdfSectionTitle(ctx, titulo) {
+  const { doc, izq, ancho } = ctx;
+  fuente(doc, 'negrita', T.tamano.texto + 1, C.primario).text(S(titulo).toUpperCase(), izq, doc.y, { width: ancho, characterSpacing: 0.5 });
+  doc.y += T.espacio.xs;
+}
+export const altoTituloSeccion = () => (T.tamano.texto + 1) * 1.16 + T.espacio.xs;

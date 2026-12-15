@@ -169,44 +169,54 @@ export async function generarXlsx(reporte, datos, meta) {
   while (col < ncol - 1 && x >= pxCol[col]) x -= pxCol[col++];
   hoja.addImage(dif, { tl: ancla(col, Math.max(0, x), (altoPx - altoDifPx) / 2), ext: { width: anchoDifPx, height: altoDifPx }, editAs: 'oneCell' });
 
-  // ── Tabla ──
-  const cab = hoja.addRow(reporte.columnas.map((c) => c.titulo));
-  cab.height = 30;
-  cab.eachCell((celda, n) => {
-    const c = reporte.columnas[n - 1];
-    celda.font = fuente(E.tamano.subtitulo, { bold: true, color: { argb: argb(C.blanco) } });
-    celda.fill = relleno(C.primario);
-    celda.alignment = { horizontal: alineacion(c, n - 1), vertical: 'middle', wrapText: true };
-    celda.border = { left: borde(C.blanco), right: borde(C.blanco), bottom: borde(C.primario, 'medium') };
-  });
-
+  // ── Tabla (la principal y la de cada sección usan el mismo estilo) ──
   const formatoDe = (c, v) => (v instanceof Date ? 'dd/mm/yyyy' : c.tipo === 'numero' ? '#,##0' : c.tipo === 'porcentaje' ? '0.0%' : '@');
-  datos.filas.forEach((valores, k) => {
-    const fila = hoja.addRow(reporte.columnas.map((c, i) => valorExcel(valores[i], c)));
-    reporte.columnas.forEach((c, i) => {
-      const celda = fila.getCell(i + 1);
-      const vacio = celda.value === E.vacio;
-      celda.numFmt = vacio ? '@' : formatoDe(c, celda.value);
-      const color = vacio ? C.secundario : esSiNo(celda.value) ? C.estado : null;
-      celda.font = fuente(E.tamano.subtitulo, color ? { color: { argb: argb(color) } } : {});
-      celda.alignment = { horizontal: vacio || esSiNo(celda.value) ? 'center' : alineacion(c, i), vertical: 'top', wrapText: ajusta[i] };
-      celda.border = { bottom: borde(C.lineaSuave) };
-      if (k % 2 === 1) celda.fill = relleno(C.zebra);
+  const IND = TEMA.indicador;
+  const tablaExcel = (h, columnas, filas, totales, envolver) => {
+    const cab = h.addRow(columnas.map((c) => c.titulo));
+    cab.height = 30;
+    cab.eachCell((celda, n) => {
+      const c = columnas[n - 1];
+      celda.font = fuente(E.tamano.subtitulo, { bold: true, color: { argb: argb(C.blanco) } });
+      celda.fill = relleno(C.primario);
+      celda.alignment = { horizontal: alineacion(c, n - 1), vertical: 'middle', wrapText: true };
+      celda.border = { left: borde(C.blanco), right: borde(C.blanco), bottom: borde(C.primario, 'medium') };
     });
-  });
-  const ultimaDato = cab.number + datos.filas.length;
-  hoja.autoFilter = { from: { row: cab.number, column: 1 }, to: { row: Math.max(ultimaDato, cab.number), column: ncol } };
-
-  const tot = hoja.addRow(datos.totales.map((v) => (esVacio(v) ? null : v)));
-  tot.height = 20;
-  reporte.columnas.forEach((c, i) => {
-    const celda = tot.getCell(i + 1);
-    celda.numFmt = typeof celda.value === 'number' ? formatoDe(c, celda.value) : '@';
-    celda.font = fuente(E.tamano.subtitulo, { bold: true });
-    celda.fill = relleno(C.primarioSuave);
-    celda.alignment = { horizontal: typeof celda.value === 'string' ? 'left' : alineacion(c, i), vertical: 'middle' };
-    celda.border = { top: borde(C.primario, 'medium'), bottom: borde(C.primario, 'medium') };
-  });
+    filas.forEach((valores, k) => {
+      const fila = h.addRow(columnas.map((c, i) => valorExcel(valores[i], c)));
+      columnas.forEach((c, i) => {
+        const celda = fila.getCell(i + 1);
+        const vacio = celda.value === E.vacio;
+        celda.numFmt = vacio ? '@' : formatoDe(c, celda.value);
+        // Indicador de avance: círculo + texto, en el color del nivel (el color nunca va solo).
+        const nivel = c.titulo === IND.columna ? IND.niveles[celda.value] : null;
+        if (nivel) celda.value = `● ${celda.value}`;
+        const color = nivel || (vacio ? C.secundario : esSiNo(celda.value) ? C.estado : null);
+        celda.font = fuente(E.tamano.subtitulo, { ...(color ? { color: { argb: argb(color) } } : {}), ...(nivel ? { bold: true } : {}) });
+        celda.alignment = { horizontal: vacio || esSiNo(celda.value) ? 'center' : alineacion(c, i), vertical: 'top', wrapText: envolver[i] };
+        celda.border = { bottom: borde(C.lineaSuave) };
+        if (k % 2 === 1) celda.fill = relleno(C.zebra);
+      });
+    });
+    h.autoFilter = { from: { row: cab.number, column: 1 }, to: { row: cab.number + filas.length, column: columnas.length } };
+    const tot = h.addRow(totales.map((v) => (esVacio(v) ? null : v)));
+    tot.height = 20;
+    columnas.forEach((c, i) => {
+      const celda = tot.getCell(i + 1);
+      const nivel = c.titulo === IND.columna ? IND.niveles[celda.value] : null;
+      if (nivel) celda.value = `● ${celda.value}`;
+      celda.numFmt = typeof celda.value === 'number' ? formatoDe(c, celda.value) : '@';
+      celda.font = fuente(E.tamano.subtitulo, { bold: true, ...(nivel ? { color: { argb: argb(nivel) } } : {}) });
+      celda.fill = relleno(C.primarioSuave);
+      celda.alignment = { horizontal: typeof celda.value === 'string' && !nivel ? 'left' : alineacion(c, i), vertical: 'middle' };
+      celda.border = { top: borde(C.primario, 'medium'), bottom: borde(C.primario, 'medium') };
+    });
+    // Encabezado de la tabla congelado y repetido en cada página impresa.
+    h.views = [{ state: 'frozen', ySplit: cab.number, xSplit: 0, topLeftCell: `A${cab.number + 1}`, showGridLines: false }];
+    h.pageSetup.printTitlesRow = `${cab.number}:${cab.number}`;
+    return cab;
+  };
+  tablaExcel(hoja, reporte.columnas, datos.filas, datos.totales, ajusta);
 
   if (datos.notas.length) {
     hoja.addRow([]).height = 8;
@@ -219,9 +229,38 @@ export async function generarXlsx(reporte, datos, meta) {
     }
   }
 
-  // Encabezado de la tabla congelado y repetido en cada página impresa.
-  hoja.views = [{ state: 'frozen', ySplit: cab.number, xSplit: 0, topLeftCell: `A${cab.number + 1}`, showGridLines: false }];
-  hoja.pageSetup.printTitlesRow = `${cab.number}:${cab.number}`;
+  // Secciones adicionales (desgloses): una hoja cada una, con título, folio y su tabla.
+  for (const sec of datos.secciones || []) {
+    const cols = sec.columnas;
+    const h = libro.addWorksheet(String(sec.hoja || sec.titulo).slice(0, 31), {
+      views: [{ showGridLines: false }],
+      pageSetup: {
+        ...hoja.pageSetup,
+        orientation: esHorizontal(cols.map((c) => ({ ...c, clave: c.titulo }))) ? 'landscape' : 'portrait',
+        printTitlesRow: undefined,
+      },
+      headerFooter: { oddFooter: hoja.headerFooter.oddFooter },
+    });
+    const anchosSec = cols.map((c, i) => {
+      let w = Math.max(...c.titulo.split(/\s+/).map((p) => medir(p, true))) + 2;
+      for (const f of [...sec.filas, sec.totales]) w = Math.max(w, Math.min(E.excel.anchoMax, medir(textoCelda(f[i], c.tipo)) + 2));
+      return Math.round(Math.max(E.excel.anchoMin, w) * 10) / 10;
+    });
+    h.columns = anchosSec.map((width) => ({ width }));
+    const enc = (texto, font, alto) => {
+      const f = h.addRow([texto]);
+      h.mergeCells(f.number, 1, f.number, cols.length);
+      f.getCell(1).font = font;
+      f.getCell(1).alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      f.height = alto;
+    };
+    enc(reporte.titulo, fuente(E.tamano.titulo, { bold: true }), 24);
+    enc(sec.titulo, fuente(E.tamano.subtitulo, { bold: true, color: { argb: argb(C.primario) } }), 18);
+    enc(`Folio ${meta.folio}   ·   ${reporte.ref}`, fuente(E.tamano.subtitulo, { color: { argb: argb(C.secundario) } }), 16);
+    h.addRow([]).height = 6;
+    const envolver = cols.map((c, i) => sec.filas.some((f) => medir(textoCelda(f[i], c.tipo)) + 2 > anchosSec[i]));
+    tablaExcel(h, cols, sec.filas, sec.totales, envolver);
+  }
 
   return Buffer.from(await libro.xlsx.writeBuffer());
 }
