@@ -46,7 +46,17 @@ export const TEMA = {
     fila: { grosor: 0.3, color: '#CCCCCC' }, // entre renglones (sin líneas verticales)
   },
 
-  fuente: { normal: 'Helvetica', negrita: 'Helvetica-Bold', cursiva: 'Helvetica-Oblique', mono: 'Courier', excel: 'Arial' },
+  // Fuentes incrustadas en el PDF (Liberation 2.1.5, licencia SIL OFL 1.1, en assets/fonts):
+  // Liberation Sans para todo el documento (mismas métricas que Arial/Helvetica) y
+  // Liberation Mono para la CURP. Al ir incrustadas, el PDF se ve igual en cualquier lector.
+  // El Excel usa Arial, que tiene las mismas métricas que Liberation Sans.
+  archivosFuente: {
+    Sans: path.join(DIR_ASSETS, 'fonts', 'LiberationSans-Regular.ttf'),
+    'Sans-Bold': path.join(DIR_ASSETS, 'fonts', 'LiberationSans-Bold.ttf'),
+    'Sans-Italic': path.join(DIR_ASSETS, 'fonts', 'LiberationSans-Italic.ttf'),
+    Mono: path.join(DIR_ASSETS, 'fonts', 'LiberationMono-Regular.ttf'),
+  },
+  fuente: { normal: 'Sans', negrita: 'Sans-Bold', cursiva: 'Sans-Italic', mono: 'Mono', excel: 'Arial' },
   // Escala tipográfica fija.
   tamano: { titulo: 17, institucion: 12, subtitulo: 9, encabezadoTabla: 9, texto: 8.5, nota: 7.5, marcaAgua: 72 },
 

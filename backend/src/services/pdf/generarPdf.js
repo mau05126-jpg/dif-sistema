@@ -37,6 +37,22 @@ export function esDatosPrueba(reporte, datos, meta) {
   return curps.length > 0 && curps.every((v) => v.startsWith('PRUE'));
 }
 
+// Integridad de la paginación: cada renglón se dibuja exactamente una vez y los tramos de
+// las páginas son consecutivos (1–13, 14–25…), sin huecos ni repetidos. Si no, no hay PDF.
+export function verificarPaginacion(paginas, dibujadas, total) {
+  const tramos = paginas.filter((p) => p.desde);
+  let siguiente = 1;
+  for (const p of tramos) {
+    if (p.desde !== siguiente || p.hasta < p.desde) {
+      throw Object.assign(new Error(`Paginación inconsistente: se esperaba el renglón ${siguiente} y la página empieza en ${p.desde}.`), { status: 500 });
+    }
+    siguiente = p.hasta + 1;
+  }
+  if (dibujadas !== total || siguiente - 1 !== total) {
+    throw Object.assign(new Error(`Paginación inconsistente: ${dibujadas} renglones dibujados de ${total}.`), { status: 500 });
+  }
+}
+
 export function generarPdf(reporte, datos, meta) {
   const vista = prepararVista(reporte, datos);
   const horizontal = esHorizontal(vista.columnas);
@@ -51,6 +67,9 @@ export function generarPdf(reporte, datos, meta) {
       bufferPages: true,
       info: { Title: `${reporte.titulo} — ${meta.folio}`, Author: meta.autor, Subject: reporte.ref, Creator: T.institucion.difCompleto },
     });
+    // Fuentes TrueType incrustadas (en subconjunto): ningún texto depende del lector.
+    for (const [nombre, archivo] of Object.entries(T.archivosFuente)) doc.registerFont(nombre, archivo);
+    doc.font(T.fuente.normal);
     const partes = [];
     doc.on('data', (p) => partes.push(p));
     doc.on('end', () => resolve(Buffer.concat(partes)));
@@ -66,6 +85,7 @@ export function generarPdf(reporte, datos, meta) {
     };
     const tabla = PdfTable(ctx, vista);
     const paginas = []; // por página: { desde, hasta } de los renglones de la tabla
+    let dibujadas = 0;
 
     const nuevaPagina = (conTabla) => {
       if (paginas.length) {
@@ -86,11 +106,13 @@ export function generarPdf(reporte, datos, meta) {
       const fila = tabla.medirFila(valores);
       if (doc.y + fila.alto > ctx.limite()) nuevaPagina(true);
       tabla.dibujarFila(fila, k % 2 === 1);
+      dibujadas += 1;
       const p = paginas[paginas.length - 1];
       p.desde ??= k + 1;
       p.hasta = k + 1;
     });
     tabla.cerrar();
+    verificarPaginacion(paginas, dibujadas, vista.filas.length);
 
     // Resumen y notas van juntos en una página: donde termina la tabla si caben; si no, con el
     // resumen reducido (6 renglones por desglose); si no, en una página nueva (completos o
