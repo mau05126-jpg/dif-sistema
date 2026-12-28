@@ -23,7 +23,7 @@ dif-sistema/
 
 ## Puesta en marcha
 
-Requiere Node.js 18+ (recomendado 20+) y un servidor MySQL 8+ accesible (local o remoto).
+Requiere Node.js 20+ (recomendado 22) y un servidor MySQL 8+ accesible (local o remoto).
 
 ```bash
 # 1. Instalar dependencias
