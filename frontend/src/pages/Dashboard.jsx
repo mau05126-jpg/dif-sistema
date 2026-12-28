@@ -4,7 +4,7 @@ import client from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import AppLayout from '../components/AppLayout.jsx';
 import { cicloEscolarActual } from '../utils/cicloEscolar.js';
-import { ESTADOS_REGISTRO } from '../components/EstadoRegistro.jsx';
+import { ESTADOS_REGISTRO, acumularEtapas } from '../components/EstadoRegistro.jsx';
 import { isAdmin } from '../utils/roles.js';
 
 // Color de la barra de cada etapa (mismo tono que su distintivo en EstadoRegistro.jsx).
@@ -282,7 +282,7 @@ export default function Dashboard() {
                 icon="assignment_late"
                 iconBg="bg-primary-container"
                 valueColor="text-status-danger"
-                foot={`Preregistro ${(stats.estadosRegistro?.preregistro ?? 0).toLocaleString('es-MX')} + registro completo ${(stats.estadosRegistro?.registro_completo ?? 0).toLocaleString('es-MX')}: sin Expediente Integral del ciclo`}
+                foot={`Preregistro ${(stats.estadosRegistro?.preregistro ?? 0).toLocaleString('es-MX')} + registro completo sin expediente ${(stats.estadosRegistro?.registro_completo ?? 0).toLocaleString('es-MX')}: sin Expediente Integral del ciclo`}
                 footIcon="priority_high"
                 footColor="text-status-danger"
               />
@@ -311,16 +311,30 @@ export default function Dashboard() {
                 </div>
                 <ul className="flex flex-col gap-space-sm">
                   {Object.keys(BARRA_ESTADO).map((e) => {
-                    const n = stats.estadosRegistro[e] || 0;
+                    const n = acumularEtapas(stats.estadosRegistro)[e] || 0;
                     const pct = stats.totalBeneficiarios ? (n / stats.totalBeneficiarios) * 100 : 0;
                     return (
                       <li key={e} className="grid grid-cols-[minmax(0,11rem)_1fr_auto] items-center gap-space-sm">
-                        <Link
-                          to={`/beneficiarios?registro=${e}`}
-                          className="truncate py-3.5 font-label-md text-label-md text-on-surface hover:text-primary hover:underline lg:py-0"
-                        >
-                          {ESTADOS_REGISTRO[e].etiqueta}
-                        </Link>
+                        {e === 'registro_completo' ? (
+                          // Etapa acumulada: el listado filtra por etapa exacta, así que el enlace
+                          // lleva solo a quienes aún no tienen expediente y muestra ese número.
+                          <div className="flex min-w-0 flex-col py-1 lg:py-0">
+                            <span className="truncate font-label-md text-label-md text-on-surface">{ESTADOS_REGISTRO[e].etiqueta}</span>
+                            <Link
+                              to={`/beneficiarios?registro=${e}`}
+                              className="truncate font-body-sm text-[12px] text-on-surface-variant hover:text-primary hover:underline"
+                            >
+                              {(stats.estadosRegistro[e] || 0).toLocaleString('es-MX')} sin expediente
+                            </Link>
+                          </div>
+                        ) : (
+                          <Link
+                            to={`/beneficiarios?registro=${e}`}
+                            className="truncate py-3.5 font-label-md text-label-md text-on-surface hover:text-primary hover:underline lg:py-0"
+                          >
+                            {ESTADOS_REGISTRO[e].etiqueta}
+                          </Link>
+                        )}
                         <div
                           className="h-3 w-full overflow-hidden rounded-full bg-surface-container"
                           role="meter"
@@ -340,7 +354,7 @@ export default function Dashboard() {
                   })}
                 </ul>
                 <p className="font-body-sm text-[12px] text-on-surface-variant">
-                  Bajas registradas: {(stats.estadosRegistro.baja || 0).toLocaleString('es-MX')}. El estado se calcula solo con los datos
+                  Registro completo incluye a quienes ya entregaron su documentación. Bajas registradas: {(stats.estadosRegistro.baja || 0).toLocaleString('es-MX')}. El estado se calcula solo con los datos
                   del Formato DIFEM y el expediente archivado.
                 </p>
               </div>

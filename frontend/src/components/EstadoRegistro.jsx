@@ -30,6 +30,13 @@ export const ESTADOS_REGISTRO = {
 
 export const ORDEN_ESTADOS = ['preregistro', 'registro_completo', 'documentacion_entregada', 'baja'];
 
+// Conteo ACUMULADO por etapa. El backend cuenta a cada alumno solo en su etapa actual;
+// quien ya entregó documentación también tiene su registro completo, así que cuenta en ambas.
+export const acumularEtapas = (estados = {}) => ({
+  ...estados,
+  registro_completo: Number(estados.registro_completo || 0) + Number(estados.documentacion_entregada || 0),
+});
+
 export const etiquetaEstado = (estado) => ESTADOS_REGISTRO[estado]?.etiqueta || 'Sin estado';
 
 export function EstadoRegistroBadge({ estado, className = '' }) {

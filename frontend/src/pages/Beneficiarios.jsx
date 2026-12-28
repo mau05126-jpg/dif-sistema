@@ -8,7 +8,7 @@ import { GRADOS } from '../utils/catalogos.js';
 import { descargarExportacion } from '../utils/descargas.js';
 import { cicloEscolarActual } from '../utils/cicloEscolar.js';
 import { BeneficiaryModal } from '../components/FichaBeneficiario.jsx';
-import { ESTADOS_REGISTRO, EstadoRegistroBadge } from '../components/EstadoRegistro.jsx';
+import { acumularEtapas, ESTADOS_REGISTRO, EstadoRegistroBadge } from '../components/EstadoRegistro.jsx';
 
 const PAGE_SIZE = 10;
 const SIN_RESUMEN = { activos: 0, plantelesActivos: 0, conCurp: 0, bajas: 0, estados: { preregistro: 0, registro_completo: 0, documentacion_entregada: 0, baja: 0 } };
@@ -279,7 +279,7 @@ export default function Beneficiarios() {
           <SparkCard
             label="Documentación Entregada"
             value={`${porEstado.documentacion_entregada.toLocaleString('es-MX')} / ${activos.toLocaleString('es-MX')}`}
-            sub={`Registro completo: ${porEstado.registro_completo} · Preregistro: ${porEstado.preregistro}`}
+            sub={`Registro completo: ${acumularEtapas(porEstado).registro_completo} · Preregistro: ${porEstado.preregistro}`}
             subColor="text-status-warning"
             icon="fact_check"
             iconColor="text-tertiary"
@@ -441,7 +441,7 @@ export default function Beneficiarios() {
                   <optgroup label="Estado de registro">
                     {['preregistro', 'registro_completo', 'documentacion_entregada'].map((e) => (
                       <option key={e} value={e}>
-                        {ESTADOS_REGISTRO[e].etiqueta} ({porEstado[e]})
+                        {ESTADOS_REGISTRO[e].etiqueta}{e === 'registro_completo' ? ' sin expediente' : ''} ({porEstado[e]})
                       </option>
                     ))}
                   </optgroup>
