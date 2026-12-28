@@ -315,19 +315,12 @@ export default function Dashboard() {
                     const pct = stats.totalBeneficiarios ? (n / stats.totalBeneficiarios) * 100 : 0;
                     return (
                       <li key={e} className="grid grid-cols-[minmax(0,11rem)_1fr_auto] items-center gap-space-sm">
-                        {e === 'registro_completo' ? (
-                          // Sin enlace: es un conteo acumulado y el listado filtra por etapa exacta.
-                          <span className="truncate py-3.5 font-label-md text-label-md text-on-surface lg:py-0">
-                            {ESTADOS_REGISTRO[e].etiqueta}
-                          </span>
-                        ) : (
-                          <Link
-                            to={`/beneficiarios?registro=${e}`}
-                            className="truncate py-3.5 font-label-md text-label-md text-on-surface hover:text-primary hover:underline lg:py-0"
-                          >
-                            {ESTADOS_REGISTRO[e].etiqueta}
-                          </Link>
-                        )}
+                        <Link
+                          to={`/beneficiarios?registro=${e}`}
+                          className="truncate py-3.5 font-label-md text-label-md text-on-surface hover:text-primary hover:underline lg:py-0"
+                        >
+                          {ESTADOS_REGISTRO[e].etiqueta}
+                        </Link>
                         <div
                           className="h-3 w-full overflow-hidden rounded-full bg-surface-container"
                           role="meter"

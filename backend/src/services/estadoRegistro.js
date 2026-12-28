@@ -20,6 +20,13 @@ export const ETIQUETAS_ESTADO = {
   baja: 'Baja',
 };
 
+/**
+ * Estados que abarca el filtro ?registro= del listado de Beneficiarios. Las etapas son
+ * acumuladas: quien entregó documentación también tiene su registro completo.
+ */
+export const estadosDelFiltro = (registro) =>
+  registro === 'registro_completo' ? ['registro_completo', 'documentacion_entregada'] : [registro];
+
 // Datos del registro: los mismos criterios del checklist oficial del Expediente
 // Integral (DOCUMENTOS_PADRON[0].criterios: CURP y nombre del alumno, CURP y nombre
 // del tutor, CCT, peso, talla y domicilio). `sql` es la condición de "tiene el dato";

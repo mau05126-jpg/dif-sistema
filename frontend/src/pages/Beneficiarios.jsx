@@ -441,7 +441,7 @@ export default function Beneficiarios() {
                   <optgroup label="Estado de registro">
                     {['preregistro', 'registro_completo', 'documentacion_entregada'].map((e) => (
                       <option key={e} value={e}>
-                        {ESTADOS_REGISTRO[e].etiqueta}{e === 'registro_completo' ? ' sin expediente' : ''} ({porEstado[e]})
+                        {ESTADOS_REGISTRO[e].etiqueta} ({acumularEtapas(porEstado)[e]})
                       </option>
                     ))}
                   </optgroup>

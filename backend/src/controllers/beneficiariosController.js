@@ -2,7 +2,7 @@ import pool from '../db/database.js';
 import { cifrarBeneficiario, descifrarBeneficiario, hashBusqueda } from '../utils/cifrado.js';
 import { CURP_RE, curpDigitoValido, validarFicha } from '../services/extraccionRegistro.js';
 import { actorDe, diferencias, enTransaccion, referenciaBeneficiario, registrarAuditoria } from '../services/auditoria.js';
-import { ESTADOS, actualizarEstado, conEstado, faltantesRegistro } from '../services/estadoRegistro.js';
+import { ESTADOS, estadosDelFiltro, actualizarEstado, conEstado, faltantesRegistro } from '../services/estadoRegistro.js';
 import { filtrosBeneficiarios } from '../services/listadosNominales.js';
 
 // La CURP y los datos del tutor se guardan cifrados (utils/cifrado.js): se cifran
@@ -114,7 +114,7 @@ export async function list(req, res) {
   // Inactivo client-side without an extra round trip.
   let activoClause = estado === 'inactivo' ? 'activo = 0' : estado === 'all' ? '1 = 1' : 'activo = 1';
   // ?registro=preregistro|registro_completo|documentacion_entregada|baja (services/estadoRegistro.js).
-  if (ESTADOS.includes(registro)) activoClause += ` AND estado_registro = ${pool.escape(registro)}`;
+  if (ESTADOS.includes(registro)) activoClause += ` AND estado_registro IN (${pool.escape(estadosDelFiltro(registro))})`;
   let rows;
 
   if (q) {

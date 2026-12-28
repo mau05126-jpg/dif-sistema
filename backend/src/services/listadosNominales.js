@@ -1,4 +1,4 @@
-import { ESTADOS, ETIQUETAS_ESTADO } from './estadoRegistro.js';
+import { ESTADOS, ETIQUETAS_ESTADO, estadosDelFiltro } from './estadoRegistro.js';
 import { hashBusqueda } from '../utils/cifrado.js';
 
 // Listados nominales exportables a PDF / XLSX (Nov S2-S3). Cada uno se emite con
@@ -70,7 +70,7 @@ export function totalesListado(columnas, n, etiqueta = 'alumnos') {
 //   cct       clave del plantel
 //   grado     1–6
 //   estado    activo (por omisión) | inactivo | all
-//   registro  preregistro | registro_completo | documentacion_entregada | baja
+//   registro  preregistro | registro_completo (incluye documentacion_entregada) | documentacion_entregada | baja
 export function filtrosBeneficiarios(p = {}) {
   const where = [];
   const params = [];
@@ -78,8 +78,8 @@ export function filtrosBeneficiarios(p = {}) {
   if (estado === 'inactivo') where.push('b.activo = 0');
   else if (estado !== 'all' && estado !== 'todos') where.push('b.activo = 1');
   if (ESTADOS.includes(p.registro)) {
-    where.push('b.estado_registro = ?');
-    params.push(p.registro);
+    where.push('b.estado_registro IN (?)');
+    params.push(estadosDelFiltro(p.registro));
   }
   const cct = String(p.cct || '').trim().toUpperCase();
   if (cct && cct !== 'ALL') {
