@@ -21,7 +21,7 @@ server {
     include /etc/letsencrypt/options-ssl-nginx.conf;
 
     server_tokens off;
-    # Subidas de hasta 25 MB (padrón y entregas en Excel; PDF de 10 MB).
+    # Subidas de hasta 25 MB (padrón y entregas en Excel; PDF de 20 MB).
     client_max_body_size 25m;
 
     # Cabeceras SOLO a nivel server: si un location declara su propio add_header,

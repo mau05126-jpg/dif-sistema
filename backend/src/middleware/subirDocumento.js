@@ -1,8 +1,10 @@
 import multer from 'multer';
 
-export const TAMANO_MAXIMO_MB = 10;
+// 20 MB: un expediente de 5 páginas a 500 ppp pesa unos 11 MB. Comprimirlo para que quepa
+// lo deja ilegible para el OCR. Nginx debe permitir más que esto (client_max_body_size).
+export const TAMANO_MAXIMO_MB = 20;
 
-// En memoria (máx. 10 MB) para poder revisar la firma del contenido y calcular
+// En memoria (máx. TAMANO_MAXIMO_MB) para poder revisar la firma del contenido y calcular
 // el SHA-256 antes de escribir nada en disco.
 const upload = multer({
   storage: multer.memoryStorage(),

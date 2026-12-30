@@ -59,7 +59,7 @@ const GRUPOS = {
 };
 
 const TIPOS_PERMITIDOS = ['application/pdf', 'image/jpeg', 'image/png'];
-const MAX_MB = 10;
+const MAX_MB = 20;
 
 const EMPTY_SCHOOL_FORM = {
   cct: '',

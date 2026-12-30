@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { PDFParse } from 'pdf-parse';
+import { resolucionEscaneo } from './calidadEscaneo.js';
 import { ocrPdf } from './ocrPdf.js';
 import { GRADO_MAXIMO, PALABRAS_AMBIGUAS, analizarFormatoDifem, consensoCurp, curpsEnTexto, repararLetras } from './parserDifemOcr.js';
 import { DOCUMENTOS_PADRON, componenteExpediente } from '../catalogos/tiposDocumento.js';
@@ -477,6 +478,7 @@ async function analizarInterno(buffer, { escuelaPorCct } = {}) {
   // ---- Escaneo sin texto: OCR + analizador del formato oficial del DIFEM ----
   let difem = null;
   if (!capaDeTexto && process.env.OCR_HABILITADO !== 'false') {
+    resultado.escaneo = await resolucionEscaneo(buffer); // la pantalla avisa si es baja
     try {
       const ocr = await ocrPdf(buffer, {
         maxPaginas: 3,

@@ -269,8 +269,8 @@ export default function BeneficiarioDetalle() {
 
   async function handleDocSelected(key, label, file) {
     if (!file) return;
-    if (file.size > 10 * 1024 * 1024) {
-      flashNotice(`"${file.name}" excede el límite de 10 MB.`, 'error');
+    if (file.size > 20 * 1024 * 1024) {
+      flashNotice(`"${file.name}" excede el límite de 20 MB.`, 'error');
       return;
     }
     const fd = new FormData();

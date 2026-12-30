@@ -11,7 +11,7 @@ import AppLayout from '../components/AppLayout.jsx';
 //      valida y guarda el beneficiario + el PDF en su expediente (una transacción).
 // Solo Admin y Operador llegan aquí (ManagerRoute); el backend lo exige de nuevo.
 
-const MAX_MB = 10;
+const MAX_MB = 20;
 
 // Campos editables = columnas físicas de `beneficiarios` (mismas de sugerenciaFicha).
 const SECCIONES = [
@@ -520,7 +520,7 @@ export default function RegistroPdf() {
                     Arrastre aquí el formato en PDF o haga clic para seleccionarlo
                   </p>
                   <p className="font-body-sm text-body-sm text-on-surface-variant">
-                    PDF de hasta {MAX_MB} MB. Formatos llenados en computadora o escaneados (el formato oficial del DIFEM se lee con OCR).
+                    PDF de hasta {MAX_MB} MB. Formatos llenados en computadora o escaneados (el formato oficial del DIFEM se lee con OCR). Escanee a 300 dpi y no comprima el PDF.
                   </p>
                 </>
               )}
@@ -615,6 +615,19 @@ export default function RegistroPdf() {
                     {verPdf ? 'Ocultar PDF' : 'Ver PDF'}
                   </button>
                 </div>
+
+                {analisis.escaneo?.baja && (
+                  <div role="alert" className="flex items-start gap-2 rounded border-0 border-l-4 border-solid border-status-danger bg-surface-container-low p-space-sm font-body-sm text-body-sm text-on-surface">
+                    <span aria-hidden="true" className="material-symbols-outlined shrink-0 text-[20px] text-status-danger">blur_on</span>
+                    <div className="flex flex-col gap-1">
+                      <span className="font-label-md text-label-md font-semibold">Escaneo con baja resolución (unos {analisis.escaneo.ppp} dpi)</span>
+                      <span>
+                        Por eso puede haber campos vacíos o mal leídos. Escanee de nuevo el documento a {analisis.escaneo.recomendado} dpi y
+                        súbalo sin comprimir, o complete la ficha a mano comparándola con el PDF.
+                      </span>
+                    </div>
+                  </div>
+                )}
 
                 {leidoPorOcr && (
                   <div role="status" className="flex items-start gap-2 rounded border-0 border-l-4 border-solid border-status-warning bg-surface-container-low p-space-sm font-body-sm text-body-sm text-on-surface">
