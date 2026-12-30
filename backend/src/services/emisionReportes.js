@@ -69,8 +69,8 @@ export async function emitir(req, { reporte, obtenerDatos, formato, ciclo, perio
     // sin folio y sin evento de auditoría (el rollback borra el INSERT).
     validarCuadre(reporte, datos);
     // Padrón al corte (pie de cada página): la base declarada del reporte o, en los
-    // listados, el conteo de alumnos activos en la misma transacción.
-    const padronTotal = datos.base ? datos.base.alumnos : (await padronAlCorte(null, conn)).activos;
+    // listados y en los reportes parciales (con filtros), el conteo de alumnos activos del municipio.
+    const padronTotal = datos.base && !datos.parcial ? datos.base.alumnos : (await padronAlCorte(null, conn)).activos;
     const buffer = await FORMATOS[formato](reporte, datos, {
       folio, ciclo, periodo, subtitulo, fecha, autor: req.user.nombre, rol: req.user.rol, padronTotal,
     });

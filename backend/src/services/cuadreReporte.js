@@ -5,7 +5,7 @@
 const UNIDADES = 1000; // porcentajes con un decimal: 100.0% = 1000 décimas
 // Columnas de reparto: sus renglones son partes de un todo y deben sumar 100.0%. Otras
 // columnas de porcentaje (p. ej. "% con expediente") son tasas por renglón y no se suman.
-export const COLUMNAS_REPARTO = new Set(['% del padrón', '% de evaluados']);
+export const COLUMNAS_REPARTO = new Set(['% del padrón', '% del total', '% de evaluados']);
 
 /**
  * Reparte cantidades en fracciones (0–1) redondeadas a décimas de punto porcentual que

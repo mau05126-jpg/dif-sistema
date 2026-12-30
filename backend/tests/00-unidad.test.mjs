@@ -79,7 +79,7 @@ test('Listado nominal: genera PDF y XLSX reales con encabezado, filtros, periodo
   assert.ok(celdas.some((r) => r[0].includes('Periodo del 01/11/2026 al 30/11/2026')));
   assert.ok(celdas.some((r) => r[0] === 'Filtros: Ruta: NORTE'));
   assert.ok(celdas.some((r) => r[1] === filas[0][1]));
-  assert.ok(celdas.some((r) => r[0] === 'TOTAL' && r[1] === '1 alumnos'), 'texto en columna numérica se conserva');
+  assert.ok(celdas.some((r) => r[0] === 'TOTAL' && r[1] === '1 alumno'), 'texto en columna numérica se conserva');
 });
 
 test('Respaldo cifrado: ida y vuelta idéntica; llave incorrecta o archivo alterado no se descifran', async () => {

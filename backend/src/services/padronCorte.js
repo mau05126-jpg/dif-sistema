@@ -1,4 +1,5 @@
 import pool from '../db/database.js';
+import { SIN_FILTRO, condicion } from './alcanceReporte.js';
 
 // Padrón al corte: la base única de todos los reportes de una emisión. Cuenta a los
 // alumnos activos y separa a los que tienen un CCT que no está en el catálogo de escuelas
@@ -7,7 +8,9 @@ import pool from '../db/database.js';
 // el "% del padrón" usa siempre el mismo denominador.
 //
 // `exp` (opcional) = { sql, params } de la condición "con expediente" del reporte.
-export async function padronAlCorte(exp = null, db = pool) {
+// `filtro` (opcional): cuenta solo a los alumnos de los planteles filtrados (reporte parcial);
+// quien no tiene plantel en el catálogo queda fuera.
+export async function padronAlCorte(exp = null, db = pool, filtro = SIN_FILTRO) {
   const [[r]] = await db.query(
     `SELECT COUNT(*) AS activos,
             COALESCE(SUM(e.cct IS NULL), 0) AS sin_plantel,
@@ -17,8 +20,8 @@ export async function padronAlCorte(exp = null, db = pool) {
             ${exp ? `COALESCE(SUM(e.cct IS NULL AND ${exp.sql}), 0)` : '0'} AS sp_expediente
        FROM beneficiarios b
        LEFT JOIN escuelas e ON e.cct = b.escuela_cct
-      WHERE b.activo = 1`,
-    exp ? exp.params : []
+      WHERE b.activo = 1${condicion(filtro, 'AND')}`,
+    [...(exp ? exp.params : []), ...filtro.params]
   );
   const n = (v) => Number(v) || 0;
   return {

@@ -18,9 +18,9 @@ test('UTF-8: acentos, Ñ y Ü se conservan; lo que la fuente no tiene se sustitu
   assert.equal(textoSeguro('Ñ'), 'Ñ', 'forma descompuesta se normaliza');
 });
 
-test('Emitió: nombre completo y rol; nunca el rol solo', () => {
+test('Emitió: nombre completo y rol; solo el rol si la cuenta no tiene nombre de persona', () => {
   assert.equal(emisor({ autor: 'LAURA MÉNDEZ DE LA ROSA', rol: 'operador' }), 'Laura Méndez de la Rosa, Operador');
-  assert.equal(emisor({ autor: 'ADMINISTRADOR', rol: 'admin' }), 'Cuenta sin nombre personal, Administrador');
+  assert.equal(emisor({ autor: 'ADMINISTRADOR', rol: 'admin' }), 'Administrador');
 });
 
 test('LST-BEN-01: orden de columnas del tema y número de renglón', () => {

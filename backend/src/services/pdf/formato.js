@@ -41,17 +41,66 @@ function tipoTitulo(s) {
     .join('');
 }
 
-// "Emitió: [nombre], [rol]" — siempre nombre y rol, en el mismo formato en PDF y Excel.
+// "Emitió: [nombre], [rol]", en el mismo formato en PDF y Excel.
 export function emisor(meta) {
   const rol = ROLES[meta.rol] || meta.rol || '';
   let nombre = tipoTitulo(String(meta.autor || '').trim());
-  // Una cuenta que se llama igual que su rol ("ADMINISTRADOR") no tiene nombre de persona:
-  // se dice así en lugar de imprimir solo el rol.
-  if (!nombre || (rol && nombre.localeCompare(rol, 'es', { sensitivity: 'base' }) === 0)) nombre = 'Cuenta sin nombre personal';
+  // Una cuenta que se llama igual que su rol ("ADMINISTRADOR") no tiene nombre de persona: va solo el rol.
+  if (!nombre || (rol && nombre.localeCompare(rol, 'es', { sensitivity: 'base' }) === 0)) nombre = '';
   return [nombre, rol].filter(Boolean).join(', ');
 }
 
 export const textoPeriodo = (meta) => (meta.periodo ? `Periodo del ${fechaCorta(meta.periodo.inicio)} al ${fechaCorta(meta.periodo.fin)}` : '');
+
+// Cantidad con su unidad en singular o plural: contar(1, 'planteles') → "1 plantel".
+const SINGULAR = { alumnos: 'alumno', planteles: 'plantel', registros: 'registro', rutas: 'ruta', turnos: 'turno', localidades: 'localidad' };
+export const contar = (cantidad, unidad) => `${cantidad.toLocaleString('es-MX')} ${cantidad === 1 ? SINGULAR[unidad] || unidad : unidad}`;
+
+// Cifras clave que abren el documento (PDF y Excel): las que declara el reporte (`datos.resumen`)
+// o, en los listados, las de su renglón de totales ("25 alumnos", "10 entregados", sumas).
+export function cifrasClave(reporte, datos) {
+  if (datos.resumen) return datos.resumen;
+  return (datos.totales || []).flatMap((v, i) => {
+    if (i === 0 || esVacio(v)) return [];
+    if (typeof v === 'number') return reporte.columnas[i].tipo === 'numero' ? [[reporte.columnas[i].titulo, v.toLocaleString('es-MX')]] : [];
+    const m = String(v).match(/^\s*([\d.,]+)\s+(\S.*)$/);
+    return m ? [[m[2].charAt(0).toUpperCase() + m[2].slice(1), m[1]]] : [];
+  });
+}
+
+// Quita la columna "Ruta" (de la tabla y de sus secciones) cuando ningún renglón tiene ruta, y lo
+// dice en una nota. Solo presentación: el cuadre se valida antes, con todas las columnas.
+const SIN_RUTA = new Set(['Sin ruta', 'Sin plantel en catálogo']);
+export function sinRutaVacia(reporte, datos) {
+  let quitada = false;
+  const ajustar = (columnas, d) => {
+    const i = columnas.findIndex((c) => c.titulo === 'Ruta');
+    // En la primera columna la ruta es el concepto del renglón (REP-RUT): se conserva.
+    if (i < 1 || !d.filas.length || d.filas.some((f) => !esVacio(f[i]) && !SIN_RUTA.has(f[i]))) return [columnas, d];
+    quitada = true;
+    const quitar = (lista) => lista.filter((_, k) => k !== i);
+    return [quitar(columnas), { ...d, filas: d.filas.map(quitar), totales: d.totales && quitar(d.totales) }];
+  };
+  const [columnas, base] = ajustar(reporte.columnas, datos);
+  const secciones = (datos.secciones || []).map((sec) => {
+    const [cols, d] = ajustar(sec.columnas, sec);
+    return { ...d, columnas: cols };
+  });
+  if (!quitada) return [reporte, datos];
+  const notas = [...datos.notas, 'Se omite la columna "Ruta": ningún plantel de este documento tiene ruta asignada.'];
+  return [{ ...reporte, columnas }, { ...base, notas, secciones }];
+}
+
+// Lo que se presenta en PDF y Excel: sin la columna "Ruta" si está vacía y con una nota que
+// explica el guion cuando alguna celda no tiene dato.
+export function presentar(reporteOriginal, datosOriginales) {
+  const [reporte, datos] = sinRutaVacia(reporteOriginal, datosOriginales);
+  const conVacios = [datos, ...(datos.secciones || [])].some((d) => d.filas.some((f) => f.some(esVacio)));
+  return [reporte, conVacios ? { ...datos, notas: [...datos.notas, 'El guion (—) indica que no hay dato capturado.'] } : datos];
+}
+
+// Documento con CURP de los alumnos: lleva la leyenda de confidencialidad.
+export const esConfidencial = (reporte) => reporte.columnas.some((c) => c.titulo === 'CURP');
 
 // Línea de emisión del Excel.
 export function lineaEmision(meta) {

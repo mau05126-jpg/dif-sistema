@@ -1,6 +1,6 @@
 import ExcelJS from 'exceljs';
 import { TEMA } from './pdf/theme.js';
-import { alineacion as alinear, esSiNo, esVacio, fechasLegibles, ISO_FECHA, lineaEmision, textoCelda } from './pdf/formato.js';
+import { alineacion as alinear, cifrasClave, esConfidencial, esSiNo, esVacio, fechasLegibles, ISO_FECHA, lineaEmision, presentar, textoCelda } from './pdf/formato.js';
 
 // Arma el archivo (PDF o XLSX) de un Reporte Oficial o de un listado nominal a partir
 // de los datos que devuelve su consulta (services/reportesOficiales.js y
@@ -23,7 +23,7 @@ const ESTILO = {
   tamano: { titulo: 15, subtitulo: 10, texto: 8.5, nota: 7.5 },
   color: TEMA.color,
   logo: { alto: TEMA.logo.alto, altoDif: TEMA.logo.altoDif },
-  vacio: TEMA.vacio, // "Sin dato": toda celda de datos vacía lo dice (texto o número)
+  vacio: TEMA.vacio, // guion en toda celda de datos vacía (texto o número)
   excel: { anchoMin: 6, anchoMax: 30, anchoHojaMin: 100 }, // anchos en caracteres
 };
 const argb = (hex) => `FF${hex.slice(1).toUpperCase()}`;
@@ -59,7 +59,8 @@ function nombreHoja(reporte) {
   return corte.slice(0, corte.lastIndexOf(' ') > 15 ? corte.lastIndexOf(' ') : 31).trim();
 }
 
-export async function generarXlsx(reporte, datos, meta) {
+export async function generarXlsx(reporteOriginal, datosOriginales, meta) {
+  const [reporte, datos] = presentar(reporteOriginal, datosOriginales); // mismas columnas que el PDF
   const E = ESTILO;
   const C = E.color;
   const libro = new ExcelJS.Workbook();
@@ -75,7 +76,7 @@ export async function generarXlsx(reporte, datos, meta) {
     views: [{ showGridLines: false }],
     pageSetup: {
       paperSize: 9, // A4, igual que el PDF
-      orientation: esHorizontal(reporte.columnas.map((c) => ({ ...c, clave: c.titulo }))) ? 'landscape' : 'portrait', // misma regla que el PDF
+      orientation: esHorizontal(reporte.columnas.map((c) => ({ ...c, clave: c.titulo })), reporte.ref) ? 'landscape' : 'portrait', // misma regla que el PDF
       fitToPage: true,
       fitToWidth: 1,
       fitToHeight: 0,
@@ -83,6 +84,7 @@ export async function generarXlsx(reporte, datos, meta) {
       margins: { left: margenPulg, right: margenPulg, top: margenPulg, bottom: margenPulg, header: 0.3, footer: 0.3 },
     },
     headerFooter: {
+      ...(esConfidencial(reporte) ? { oddHeader: `&C&"Arial,Bold"&8${TEMA.confidencial}` } : {}),
       oddFooter: `&L&"Arial,Regular"&8${INSTITUCION} · ${reporte.ref} · Folio ${meta.folio}&R&"Arial,Regular"&8Página &P de &N`,
     },
   });
@@ -91,7 +93,7 @@ export async function generarXlsx(reporte, datos, meta) {
   const relleno = (hex) => ({ type: 'pattern', pattern: 'solid', fgColor: { argb: argb(hex) } });
   const borde = (hex, estilo = 'thin') => ({ style: estilo, color: { argb: argb(hex) } });
 
-  // Valor de celda: fechas AAAA-MM-DD → fecha real (dd/mm/aaaa); celda de datos vacía → "Sin dato".
+  // Valor de celda: fechas AAAA-MM-DD → fecha real (dd/mm/aaaa); celda de datos vacía → guion.
   const valorExcel = (v, c) => {
     if (esVacio(v)) return E.vacio;
     if (typeof v === 'string' && ISO_FECHA.test(v)) {
@@ -149,6 +151,18 @@ export async function generarXlsx(reporte, datos, meta) {
   filaEncabezado(`Folio ${meta.folio}   ·   ${reporte.ref}`, fuente(E.tamano.subtitulo, { bold: true, color: { argb: argb(C.primario) } }), 17);
   filaEncabezado(lineaEmision(meta), fuente(E.tamano.subtitulo, { color: { argb: argb(C.secundario) } }), 17);
   if (meta.subtitulo) filaEncabezado(meta.subtitulo, fuente(E.tamano.subtitulo, { italic: true, color: { argb: argb(C.secundario) } }), 17);
+  // Cifras clave y aviso: lo mismo que abre el PDF.
+  const cifras = cifrasClave(reporte, datos);
+  if (cifras.length) {
+    const f = filaEncabezado(cifras.map(([etiqueta, valor]) => `${etiqueta}: ${valor}`).join('   ·   '), fuente(E.tamano.subtitulo, { bold: true, color: { argb: argb(C.primario) } }), 20);
+    f.getCell(1).fill = relleno(C.primarioSuave);
+  }
+  if (esConfidencial(reporte)) filaEncabezado(TEMA.confidencial, fuente(E.tamano.texto, { bold: true, color: { argb: argb(C.primario) } }), 16);
+  if (datos.principal) filaEncabezado(datos.principal, fuente(E.tamano.subtitulo, { bold: true }), 18);
+  if (datos.aviso) {
+    const f = filaEncabezado(datos.aviso, fuente(E.tamano.subtitulo, { bold: true, color: { argb: argb(TEMA.aviso.texto) } }), 30);
+    f.getCell(1).fill = relleno(TEMA.aviso.fondo);
+  }
   hoja.addRow([]).height = 8;
 
   // Logos sobre las filas 1-3: escudo a la izquierda, DIF a la derecha (2 cm de alto ≈ 76 px).
@@ -162,7 +176,7 @@ export async function generarXlsx(reporte, datos, meta) {
   const dif = libro.addImage({ filename: LOGO_DIF, extension: 'png' });
   const ancla = (col, px, bajar = 0) => ({ nativeCol: col, nativeColOff: Math.round(px * EMU_PX), nativeRow: 0, nativeRowOff: 3 * EMU_PT + Math.round(bajar * EMU_PX) });
   hoja.addImage(escudo, { tl: ancla(0, 4), ext: { width: Math.round(altoPx * PROPORCION_ESCUDO), height: altoPx }, editAs: 'oneCell' });
-  const altoDifPx = Math.round(altoPx * (E.logo.altoDif / E.logo.alto));
+  const altoDifPx = Math.min(altoPx, Math.round(altoPx * (E.logo.altoDif / E.logo.alto))); // sin salirse de las filas 1-3
   const anchoDifPx = Math.round(altoDifPx * PROPORCION_DIF);
   let x = pxCol.reduce((s, w) => s + w, 0) - anchoDifPx - 4; // borde derecho alineado con la tabla
   let col = 0;
@@ -172,6 +186,10 @@ export async function generarXlsx(reporte, datos, meta) {
   // ── Tabla (la principal y la de cada sección usan el mismo estilo) ──
   const formatoDe = (c, v) => (v instanceof Date ? 'dd/mm/yyyy' : c.tipo === 'numero' ? '#,##0' : c.tipo === 'porcentaje' ? '0.0%' : '@');
   const IND = TEMA.indicador;
+  // Indicador de avance: solo el círculo lleva color; el texto va en negro.
+  const conIndicador = (texto, color, bold = false) => ({
+    richText: [{ text: '● ', font: fuente(E.tamano.subtitulo, { color: { argb: argb(color) } }) }, { text: texto, font: fuente(E.tamano.subtitulo, { bold }) }],
+  });
   const tablaExcel = (h, columnas, filas, totales, envolver) => {
     const cab = h.addRow(columnas.map((c) => c.titulo));
     cab.height = 30;
@@ -188,12 +206,11 @@ export async function generarXlsx(reporte, datos, meta) {
         const celda = fila.getCell(i + 1);
         const vacio = celda.value === E.vacio;
         celda.numFmt = vacio ? '@' : formatoDe(c, celda.value);
-        // Indicador de avance: círculo + texto, en el color del nivel (el color nunca va solo).
         const nivel = c.titulo === IND.columna ? IND.niveles[celda.value] : null;
-        if (nivel) celda.value = `● ${celda.value}`;
-        const color = nivel || (vacio ? C.secundario : esSiNo(celda.value) ? C.estado : null);
-        celda.font = fuente(E.tamano.subtitulo, { ...(color ? { color: { argb: argb(color) } } : {}), ...(nivel ? { bold: true } : {}) });
-        celda.alignment = { horizontal: vacio || esSiNo(celda.value) ? 'center' : alineacion(c, i), vertical: 'top', wrapText: envolver[i] };
+        if (nivel) celda.value = conIndicador(celda.value, nivel);
+        const color = (vacio ? C.secundario : esSiNo(celda.value) ? C.estado : null);
+        celda.font = fuente(E.tamano.subtitulo, { ...(color ? { color: { argb: argb(color) } } : {}), });
+        celda.alignment = { horizontal: esSiNo(celda.value) ? 'center' : alineacion(c, i), vertical: 'top', wrapText: envolver[i] };
         celda.border = { bottom: borde(C.lineaSuave) };
         if (k % 2 === 1) celda.fill = relleno(C.zebra);
       });
@@ -204,9 +221,9 @@ export async function generarXlsx(reporte, datos, meta) {
     columnas.forEach((c, i) => {
       const celda = tot.getCell(i + 1);
       const nivel = c.titulo === IND.columna ? IND.niveles[celda.value] : null;
-      if (nivel) celda.value = `● ${celda.value}`;
+      if (nivel) celda.value = conIndicador(celda.value, nivel, true);
       celda.numFmt = typeof celda.value === 'number' ? formatoDe(c, celda.value) : '@';
-      celda.font = fuente(E.tamano.subtitulo, { bold: true, ...(nivel ? { color: { argb: argb(nivel) } } : {}) });
+      celda.font = fuente(E.tamano.subtitulo, { bold: true });
       celda.fill = relleno(C.primarioSuave);
       celda.alignment = { horizontal: typeof celda.value === 'string' && !nivel ? 'left' : alineacion(c, i), vertical: 'middle' };
       celda.border = { top: borde(C.primario, 'medium'), bottom: borde(C.primario, 'medium') };

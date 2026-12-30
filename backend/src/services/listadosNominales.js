@@ -1,5 +1,6 @@
 import { ESTADOS, ETIQUETAS_ESTADO, estadosDelFiltro } from './estadoRegistro.js';
 import { hashBusqueda } from '../utils/cifrado.js';
+import { contar } from './pdf/formato.js';
 
 // Listados nominales exportables a PDF / XLSX (Nov S2-S3). Cada uno se emite con
 // folio, SHA-256 y auditoría (services/emisionReportes.js) y queda en el histórico
@@ -62,7 +63,7 @@ export const nombreCompleto = (b) => [b.nombre, b.apellido_paterno, b.apellido_m
 
 /** Totales estándar de un listado: "TOTAL" + "N registros" y celdas vacías. */
 export function totalesListado(columnas, n, etiqueta = 'alumnos') {
-  return columnas.map((_, i) => (i === 0 ? 'TOTAL' : i === 1 ? `${n.toLocaleString('es-MX')} ${etiqueta}` : ''));
+  return columnas.map((_, i) => (i === 0 ? 'TOTAL' : i === 1 ? contar(n, etiqueta) : ''));
 }
 
 // ---- Filtros del listado de Beneficiarios (GET /api/beneficiarios y su exportación) ----

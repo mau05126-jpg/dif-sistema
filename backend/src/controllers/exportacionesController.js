@@ -10,6 +10,7 @@ import {
   nombreCompleto,
   totalesListado,
 } from '../services/listadosNominales.js';
+import { contar } from '../services/pdf/formato.js';
 import { COLUMNAS_RESULTADO, MAX_EXPORTAR, ORDEN_RESULTADO, SIN_RUTA, prepararBusqueda } from './busquedaController.js';
 import { consultarAlumnos, consultarEscuelas } from './escuelasController.js';
 
@@ -106,7 +107,7 @@ export async function escuelas(req, res) {
       const suma = (i) => filas.reduce((s, f) => s + f[i], 0);
       return {
         filas,
-        totales: ['TOTAL', `${filas.length} planteles`, '', '', '', '', '', '', suma(8), suma(9)],
+        totales: ['TOTAL', contar(filas.length, 'planteles'), '', '', '', '', '', '', suma(8), suma(9)],
         notas: ['Alumnos activos: beneficiarios activos ligados al CCT. Evidencias: documentos propios del plantel (sin expedientes de alumnos).'],
       };
     },

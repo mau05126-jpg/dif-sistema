@@ -3,6 +3,7 @@ import pool from '../db/database.js';
 import { REPORTES, buscarReporte } from '../services/reportesOficiales.js';
 import { MIME_REPORTE } from '../services/archivoReporte.js';
 import { emitir, fechaLocal, formatoOError, rutaReporte } from '../services/emisionReportes.js';
+import { conAlcance, filtroOError } from '../services/alcanceReporte.js';
 import { TITULOS_LISTADOS } from '../services/listadosNominales.js';
 import { sha256De } from '../utils/almacenDocumentos.js';
 import { cicloEscolarDe, ciclosHistoricos, validarCiclo, validarPeriodo } from '../utils/cicloEscolar.js';
@@ -15,8 +16,8 @@ function reporteOError(req) {
   return reporte;
 }
 
-const definicion = ({ tipo, ref, icono, titulo, descripcion, columnas, porCiclo = false, porPeriodo = false }) => ({
-  tipo, ref, icono, titulo, descripcion, columnas, porCiclo, porPeriodo,
+const definicion = ({ tipo, ref, icono, titulo, descripcion, columnas, filtros, porCiclo = false, porPeriodo = false }) => ({
+  tipo, ref, icono, titulo, descripcion, columnas, filtros, porCiclo, porPeriodo,
 });
 
 // Ciclo escolar del reporte: el vigente por omisión, o uno de los históricos que el
@@ -52,7 +53,9 @@ export async function catalogo(req, res) {
                JOIN beneficiarios b ON b.escuela_cct = e.cct AND b.activo = 1) AS plantelesConAlumnos`,
     [fechaLocal(new Date()).slice(0, 7)]
   );
-  res.json({ ciclo, periodo, cicloVigente: cicloEscolarDe(), ciclos: [cicloEscolarDe(), ...ciclosHistoricos()], resumen, reportes });
+  // Planteles para los filtros de escuela, nivel y localidad de cada reporte.
+  const [escuelas] = await pool.query('SELECT cct, nombre, nivel, localidad FROM escuelas ORDER BY nombre, cct');
+  res.json({ ciclo, periodo, cicloVigente: cicloEscolarDe(), ciclos: [cicloEscolarDe(), ...ciclosHistoricos()], resumen, reportes, escuelas });
 }
 
 // GET /api/reportes/:tipo/datos — vista previa: los mismos datos que llevará el archivo.
@@ -60,18 +63,24 @@ export async function datos(req, res) {
   const reporte = reporteOError(req);
   const ciclo = cicloOError(req.query.ciclo);
   const periodo = periodoOError(req.query, ciclo);
-  const { filas, totales, notas } = await reporte.consultar(ciclo, periodo);
-  res.json({ ...definicion(reporte), ciclo, periodo, filas, totales, notas });
+  const filtro = await filtroOError(reporte, req.query);
+  const alcance = conAlcance(reporte, filtro);
+  const { filas, totales, notas } = await alcance.consultar(ciclo, periodo);
+  res.json({ ...definicion(alcance.reporte), ciclo, periodo, filtro: filtro.texto, filas, totales, notas });
 }
 
-// POST /api/reportes/:tipo { formato: 'pdf' | 'xlsx', ciclo?: 'AAAA-AAAA', fecha_inicio?, fecha_fin? }
+// POST /api/reportes/:tipo { formato: 'pdf' | 'xlsx', ciclo?: 'AAAA-AAAA', fecha_inicio?, fecha_fin?, cct?, nivel?, localidad? }
 // Emite el archivo con folio, SHA-256 y auditoría (services/emisionReportes.js).
 export async function generar(req, res) {
   const reporte = reporteOError(req);
   const formato = formatoOError(req.body?.formato);
   const ciclo = cicloOError(req.body?.ciclo);
   const periodo = periodoOError(req.body, ciclo);
-  const { id } = await emitir(req, { reporte, formato, ciclo, periodo, obtenerDatos: () => reporte.consultar(ciclo, periodo) });
+  const filtro = await filtroOError(reporte, req.body);
+  const alcance = conAlcance(reporte, filtro);
+  const { id } = await emitir(req, {
+    reporte: alcance.reporte, formato, ciclo, periodo, subtitulo: filtro.texto, obtenerDatos: () => alcance.consultar(ciclo, periodo),
+  });
   res.status(201).json(await emitidoPorId(id));
 }
 
@@ -83,9 +92,24 @@ const SELECT_EMITIDOS = `
 
 const conTitulo = (fila) => ({ ...fila, titulo: buscarReporte(fila.tipo)?.titulo || TITULOS_LISTADOS[fila.tipo] || fila.tipo });
 
+// Agrega `filtros`: el alcance de un reporte parcial (null si es de todo el municipio), leído de
+// su evento de auditoría. Los de los listados no se muestran: pueden llevar el texto buscado.
+async function conFiltros(filas) {
+  if (!filas.length) return filas;
+  const [eventos] = await pool.query(
+    "SELECT registro_id, detalles FROM auditoria WHERE tabla_afectada = 'reportes_emitidos' AND accion = 'ALTA' AND registro_id IN (?)",
+    [filas.map((f) => String(f.id))]
+  );
+  const porId = new Map(eventos.map((e) => [e.registro_id, JSON.parse(e.detalles || '{}')]));
+  return filas.map((f) => {
+    const d = porId.get(String(f.id));
+    return { ...f, filtros: d?.origen === 'emision_reporte' ? d.filtros ?? null : null };
+  });
+}
+
 async function emitidoPorId(id) {
   const [[fila]] = await pool.query(`${SELECT_EMITIDOS} AND r.id = ?`, [id]);
-  return fila ? conTitulo(fila) : null;
+  return fila ? conTitulo((await conFiltros([fila]))[0]) : null;
 }
 
 // GET /api/reportes/emitidos?page=&pageSize=&tipo= — histórico, del más reciente al más antiguo.
@@ -103,7 +127,7 @@ export async function emitidos(req, res) {
   const [filas] = await pool.query(`${SELECT_EMITIDOS}${filtro} ORDER BY r.id DESC LIMIT ? OFFSET ?`, [
     ...params, pageSize, (page - 1) * pageSize,
   ]);
-  res.json({ total, page, pageSize, filas: filas.map(conTitulo) });
+  res.json({ total, page, pageSize, filas: (await conFiltros(filas)).map(conTitulo) });
 }
 
 // GET /api/reportes/emitidos/:id/archivo — descarga con verificación de integridad:

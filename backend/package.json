@@ -10,7 +10,8 @@
     "db:fechas-curp": "node src/scripts/completarFechaNacimientoCurp.js",
     "respaldo:cifrar": "node src/scripts/respaldoCifrado.js cifrar",
     "respaldo:descifrar": "node src/scripts/respaldoCifrado.js descifrar",
-    "test": "node --test --experimental-test-module-mocks --test-concurrency=1 \"tests/*.test.mjs\""
+    "test": "node --test --experimental-test-module-mocks --test-concurrency=1 \"tests/*.test.mjs\"",
+    "test:unit": "node --test --experimental-test-module-mocks \"test/unit/*.test.mjs\""
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
@@ -25,7 +26,6 @@
     "mysql2": "^3.27.0",
     "pdf-parse": "^2.4.5",
     "pdfkit": "^0.15.2",
-    "qrcode": "^1.5.4",
     "tesseract.js": "^6.0.1"
   },
   "overrides": {

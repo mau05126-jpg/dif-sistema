@@ -26,23 +26,19 @@ export const TEMA = {
     proporcionDif: 266 / 158, // ancho / alto
     proporcionEscudo: 91 / 92,
   },
-  // Escudo a 1.8 cm (baja resolución: no se agranda más); el DIF, ancho y saturado, a 1.7 cm.
-  logo: { alto: 18 * MM, altoDif: 17 * MM },
+  // Escudo a 1.8 cm (baja resolución: no se agranda más); el DIF, solo en la esquina, a 2 cm.
+  logo: { alto: 18 * MM, altoDif: 20 * MM },
 
   pagina: {
     tamano: 'A4',
-    marco: 6 * MM, // del borde de la hoja al marco
-    relleno: 4 * MM, // del marco al texto
-    // Contenido a 10 mm del borde (6 + 4). Abajo, además, el pie (dentro del marco).
+    // Contenido a 10 mm del borde. Abajo, además, el pie.
     margen: { lateral: 10 * MM, superior: 10 * MM, inferior: 10 * MM + 26 },
     pie: { alto: 26 }, // dos renglones: padrón al corte / total del reporte, y folio + página
     // Hoja horizontal si hay más de 6 columnas o alguna de texto largo.
     maxColumnasVertical: 6,
+    verticales: new Set(['REP-GRD-02', 'REP-LOC-04']), // columnas cortas: caben más renglones en vertical
   },
-  // Bordes tipo documento oficial.
   borde: {
-    marco: { grosor: 0.5, color: '#222222' }, // marco de la hoja, en todas las páginas
-    tabla: { grosor: 1, color: '#000000' }, // contorno de la tabla y línea bajo el encabezado
     fila: { grosor: 0.3, color: '#CCCCCC' }, // entre renglones (sin líneas verticales)
   },
 
@@ -58,7 +54,7 @@ export const TEMA = {
   },
   fuente: { normal: 'Sans', negrita: 'Sans-Bold', cursiva: 'Sans-Italic', mono: 'Mono', excel: 'Arial' },
   // Escala tipográfica fija.
-  tamano: { titulo: 17, institucion: 12, subtitulo: 9, encabezadoTabla: 9, texto: 8.5, nota: 7.5, marcaAgua: 72 },
+  tamano: { titulo: 17, institucion: 15, lema: 9.5, subtitulo: 9, encabezadoTabla: 9, texto: 8.5, nota: 7.5, marcaAgua: 72 },
 
   color: {
     primario: '#69002D', // guinda institucional
@@ -69,7 +65,6 @@ export const TEMA = {
     linea: '#9AA0A6',
     lineaSuave: '#D0D4D8',
     zebra: '#F3F4F6',
-    vacioFondo: '#E6E8EB', // celda sin dato
     vacioTexto: '#6B7178',
     blanco: '#FFFFFF',
   },
@@ -84,13 +79,16 @@ export const TEMA = {
 
   linea: { franja: 3, regla: 0.5, fila: 0.35, caja: 0.6 },
   espacio: { xs: 3, s: 6, m: 10, l: 14 },
-  celda: { rellenoX: 3.5, rellenoY: 3 },
-  folio: { ancho: 142, alto: 40 },
-  contador: { reserva: 12 }, // renglón "Mostrando N–M de TOTAL" al pie del área de contenido
-  qr: { lado: 15 * MM, separacion: 2 * MM }, // QR del folio, esquina superior derecha de la página 1
+  celda: { rellenoX: 3.5, rellenoY: 4 }, // renglones con aire (sin caja alrededor)
+  cifras: { alto: 36, numero: 13 }, // franja de cifras clave bajo el encabezado de la página 1
+  aviso: { fondo: '#FDF1D6', borde: '#9A6A00', texto: '#7A5200' }, // advertencia sobre los datos
+  banda: { filete: 2 }, // encabezado reducido de las páginas siguientes
   compacto: { alto: 26 }, // encabezado de una línea en las páginas 2 en adelante
 
-  vacio: 'Sin dato',
+  vacio: '—', // celda sin dato (una nota al final lo explica)
+  sinDato: 'Sin dato', // el mismo caso, como renglón de un desglose
+  // Documentos con CURP (listados nominales): al pie de cada hoja del PDF y en el Excel.
+  confidencial: 'CONFIDENCIAL: contiene datos personales de menores. Uso exclusivo del programa.',
   // Columnas de texto largo: nunca se recortan (el renglón crece); ceden ancho a las
   // columnas cuyo mínimo (CCT, turno…) no cabe en los anchos del formato.
   columnasLimitadas: new Set(['Nombre del alumno', 'Escuela', 'Tutor']),
@@ -119,36 +117,46 @@ export const TEMA = {
     ],
   },
 
-  // Resumen: renglones máximos por desglose (si con 8 no cabe junto con las notas, baja a 6;
-  // el resto se agrupa en "Otras (n)"). Desgloses por formato; `default` para los demás.
+  // Desgloses de los listados nominales, antes de la tabla: renglones máximos por desglose
+  // (el resto se agrupa en "Otras (n)"). `default` para los formatos que no declaran los suyos.
   resumen: {
-    maxEntradas: [8, 6],
+    maxEntradas: 5,
     desgloses: {
       default: [
         { clave: 'Estado de registro', titulo: 'Por estado de registro', insignias: true },
         { clave: 'Ruta', titulo: 'Por ruta', orden: 'nombre' },
         { clave: 'Escuela', titulo: 'Por escuela' },
       ],
+      'LST-BUS-02': [
+        { clave: 'Estado', titulo: 'Por estado de registro', insignias: true },
+        { clave: 'Ruta', titulo: 'Por ruta', orden: 'nombre' },
+        { clave: 'Escuela', titulo: 'Por escuela' },
+      ],
+      'LST-ESC-03': [
+        { clave: 'Nivel', titulo: 'Por nivel' },
+        { clave: 'Turno', titulo: 'Por turno' },
+        { clave: 'Ruta', titulo: 'Por ruta', orden: 'nombre' },
+      ],
       'LST-ALU-04': [
         { clave: 'Estado de registro', titulo: 'Por estado de registro', insignias: true },
         { clave: 'Grado', titulo: 'Por grado', orden: 'nombre' },
         { clave: 'Grupo', titulo: 'Por grupo', orden: 'nombre' },
-        { clave: 'Expediente', titulo: 'Por expediente', orden: 'nombre' },
-        { clave: 'Fecha de entrega', titulo: 'Fecha de entrega', presencia: ['Con fecha', 'Sin fecha'] },
       ],
     },
   },
   // Gráfica de barras (PDF) bajo la tabla: una barra por renglón, escala común, valor y %
   // escritos al final de cada barra. Clave = prefijo del formato.
-  // Indicador de avance (REP-ACT): círculo de color + texto (el color nunca va solo).
+  // Indicador de avance (REP-ACT): círculo de color + texto (el color nunca va solo; el texto va en negro).
   indicador: {
     columna: 'Avance',
     diametro: 6,
     niveles: { Alto: '#2E7D32', Medio: '#B26A00', Bajo: '#C62828' },
   },
   graficas: {
-    'REP-GRD': { titulo: 'Alumnos por grado', etiqueta: 'Grado', valor: 'Alumnos', porcentaje: '% del padrón' },
-    'REP-NUT': { titulo: 'Alumnos por estado nutricional', etiqueta: 'Clasificación', valor: 'Alumnos', porcentaje: '% del padrón' },
+    // `seccion`: la gráfica usa los renglones de esa sección en lugar de los de la tabla principal.
+    'REP-GRD': { titulo: 'Alumnos por nivel', seccion: 'Subtotales por nivel', etiqueta: 'Nivel', valor: 'Alumnos', porcentaje: '% del padrón' },
+    // Solo los alumnos medidos: "Sin medición" aplastaría las demás barras.
+    'REP-NUT': { titulo: 'Alumnos evaluados por estado nutricional', etiqueta: 'Clasificación', valor: 'Alumnos', porcentaje: '% de evaluados', excluir: ['Sin medición'] },
     'REP-TUR': { titulo: 'Alumnos por turno', etiqueta: 'Turno', valor: 'Alumnos', porcentaje: '% del padrón' },
   },
   marcaAgua: 'DATOS DE PRUEBA',

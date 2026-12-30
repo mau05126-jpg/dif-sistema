@@ -76,7 +76,88 @@ function Metrica({ etiqueta, valor, detalle, icono, color = 'text-primary', deta
 // "AAAA-MM-DD" → "DD/MM/AAAA".
 const fechaCorta = (iso) => (iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : '');
 
-function VistaPrevia({ tipo, ciclo, periodo, onClose }) {
+// Igual que MySQL: sin distinguir mayúsculas ni acentos.
+const comparador = new Intl.Collator('es', { sensitivity: 'base', numeric: true });
+const mismo = (a, b) => comparador.compare(a || '', b || '') === 0;
+const coincide = (escuela, { nivel, localidad }) => (!nivel || mismo(escuela.nivel, nivel)) && (!localidad || mismo(escuela.localidad, localidad));
+
+// Valores distintos y ordenados de un campo de las escuelas.
+function valoresDe(escuelas, campo) {
+  const ordenados = escuelas.map((e) => e[campo]).filter((v) => v && v.trim()).sort(comparador.compare);
+  return ordenados.filter((v, i) => i === 0 || !mismo(v, ordenados[i - 1]));
+}
+
+// Filtros de un reporte (solo los que admite, `reporte.filtros`). Vacío = todo el municipio.
+// Elegir nivel o localidad acorta la lista de escuelas y suelta lo que ya no coincide.
+function FiltrosReporte({ reporte, escuelas, valor, onChange }) {
+  const { nivel = '', localidad = '', cct = '' } = valor;
+  const activos = [nivel, localidad, cct].filter(Boolean).length;
+  const delNivel = useMemo(() => escuelas.filter((e) => coincide(e, { nivel })), [escuelas, nivel]);
+  const visibles = useMemo(() => delNivel.filter((e) => coincide(e, { localidad })), [delNivel, localidad]);
+  const opciones = {
+    nivel: valoresDe(escuelas, 'nivel').map((v) => [v, v]),
+    localidad: valoresDe(delNivel, 'localidad').map((v) => [v, v]),
+    cct: visibles.map((e) => [e.cct, `${e.nombre} · ${e.cct}`]),
+  };
+  const campos = [
+    ['nivel', 'Nivel', 'Todos los niveles'],
+    ['localidad', 'Localidad', 'Todas las localidades'],
+    ['cct', 'Escuela', 'Todas las escuelas'],
+  ].filter(([campo]) => reporte.filtros?.includes(campo));
+
+  function cambiar(campo, v) {
+    const nuevo = { ...valor, [campo]: v };
+    if (nuevo.localidad && !escuelas.some((e) => coincide(e, nuevo))) nuevo.localidad = '';
+    if (nuevo.cct && !escuelas.some((e) => e.cct === nuevo.cct && coincide(e, nuevo))) nuevo.cct = '';
+    onChange(nuevo);
+  }
+
+  if (!campos.length) return null;
+  return (
+    <details className="mt-space-sm rounded-lg bg-surface-container-low">
+      <summary className="flex cursor-pointer items-center gap-space-xs rounded-lg px-space-sm py-space-sm font-label-md text-label-md text-primary hover:bg-surface-container">
+        <span className="material-symbols-outlined text-[18px]">filter_alt</span>
+        <span className="flex-1">Filtrar este reporte</span>
+        <span className={`rounded px-space-xs py-0.5 font-label-sm text-label-sm ${activos ? 'bg-primary/10 font-semibold text-primary' : 'text-on-surface-variant'}`}>
+          {activos ? `Parcial: ${activos} filtro${activos === 1 ? '' : 's'}` : 'Todo el municipio'}
+        </span>
+      </summary>
+      <div className="flex flex-col gap-space-sm p-space-sm">
+        {campos.map(([campo, etiqueta, todos]) => (
+          <label key={campo} className="flex flex-col gap-1 font-label-sm text-label-sm text-on-surface-variant">
+            {etiqueta}
+            <select
+              value={valor[campo] || ''}
+              onChange={(e) => cambiar(campo, e.target.value)}
+              className="w-full cursor-pointer rounded bg-pure-white px-space-sm py-1.5 font-body-md text-body-md text-on-surface shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <option value="">{todos}</option>
+              {opciones[campo].map(([v, texto]) => (
+                <option key={v} value={v}>
+                  {texto}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+        {activos > 0 && (
+          <button
+            type="button"
+            onClick={() => onChange({})}
+            className="self-start rounded px-space-xs py-1 font-label-md text-label-md text-primary hover:bg-surface-container"
+          >
+            Quitar filtros
+          </button>
+        )}
+      </div>
+    </details>
+  );
+}
+
+// Solo los filtros con valor, como los espera la API.
+const filtrosActivos = (valor) => Object.fromEntries(Object.entries(valor || {}).filter(([, v]) => v));
+
+function VistaPrevia({ tipo, ciclo, periodo, filtros, onClose }) {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState('');
   const cerrarRef = useRef(null);
@@ -86,13 +167,13 @@ function VistaPrevia({ tipo, ciclo, periodo, onClose }) {
   useEffect(() => {
     let activo = true;
     client
-      .get(`/reportes/${tipo}/datos`, { params: { ciclo: ciclo || undefined, ...periodo } })
+      .get(`/reportes/${tipo}/datos`, { params: { ciclo: ciclo || undefined, ...periodo, ...filtrosActivos(filtros) } })
       .then((res) => activo && setDatos(res.data))
       .catch((err) => activo && setError(err.response?.data?.error || 'No se pudo cargar la vista previa.'));
     return () => {
       activo = false;
     };
-  }, [tipo, ciclo, periodo]);
+  }, [tipo, ciclo, periodo, filtros]);
 
   useEffect(() => {
     const anterior = document.activeElement;
@@ -127,6 +208,7 @@ function VistaPrevia({ tipo, ciclo, periodo, onClose }) {
             <h3 id="vista-previa-titulo" className="font-headline-sm text-headline-sm text-primary">
               {datos?.titulo || 'Cargando…'}
             </h3>
+            {datos?.filtro && <p className="font-body-sm text-body-sm font-semibold text-primary">{datos.filtro}</p>}
           </div>
           <button
             ref={cerrarRef}
@@ -208,6 +290,8 @@ export default function ReportesOficiales() {
   // y la actividad de los reportes marcados "porPeriodo". Vacío = todo el ciclo.
   const [fechaInicio, setFechaInicio] = useState('');
   const [fechaFin, setFechaFin] = useState('');
+  // Filtros de cada reporte: { [tipo]: { nivel, localidad, cct } }.
+  const [filtros, setFiltros] = useState({});
   const periodoInvalido = Boolean(fechaInicio && fechaFin && fechaInicio > fechaFin);
   const periodo = useMemo(
     () => (periodoInvalido ? {} : { fecha_inicio: fechaInicio || undefined, fecha_fin: fechaFin || undefined }),
@@ -264,6 +348,7 @@ export default function ReportesOficiales() {
         formato,
         ciclo: ciclo || undefined,
         ...(reporte.porPeriodo ? periodo : {}),
+        ...filtrosActivos(filtros[reporte.tipo]),
       });
       setUltimo(emitido);
       if (await descargar(emitido)) {
@@ -519,6 +604,12 @@ export default function ReportesOficiales() {
                     <span>Vista previa</span>
                   </button>
                 </div>
+                <FiltrosReporte
+                  reporte={reporte}
+                  escuelas={catalogo.escuelas || []}
+                  valor={filtros[reporte.tipo] || {}}
+                  onChange={(v) => setFiltros((f) => ({ ...f, [reporte.tipo]: v }))}
+                />
               </div>
               <div className="flex items-center gap-space-sm bg-surface-container-low p-space-md">
                 {Object.entries(FORMATOS).map(([formato, f]) => {
@@ -616,6 +707,7 @@ export default function ReportesOficiales() {
                             {row.titulo} · ciclo {row.ciclo_escolar}
                             {row.fecha_inicio ? ` · periodo ${fechaCorta(row.fecha_inicio)}–${fechaCorta(row.fecha_fin)}` : ''} · {num(row.filas)} filas
                           </span>
+                          {row.filtros && <span className="font-semibold text-primary">{row.filtros}</span>}
                         </div>
                       </td>
                       <td data-label="Tipo" className="py-space-md px-space-md">
@@ -691,7 +783,7 @@ export default function ReportesOficiales() {
         </div>
       </div>
 
-      {vistaPrevia && <VistaPrevia tipo={vistaPrevia} ciclo={ciclo} periodo={catalogo?.reportes?.find((r) => r.tipo === vistaPrevia)?.porPeriodo ? periodo : undefined} onClose={() => setVistaPrevia(null)} />}
+      {vistaPrevia && <VistaPrevia tipo={vistaPrevia} ciclo={ciclo} filtros={filtros[vistaPrevia]} periodo={catalogo?.reportes?.find((r) => r.tipo === vistaPrevia)?.porPeriodo ? periodo : undefined} onClose={() => setVistaPrevia(null)} />}
 
       {/* Aviso flotante */}
       <div

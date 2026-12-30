@@ -2,6 +2,8 @@ import pool from '../db/database.js';
 import { DOCUMENTOS_PADRON } from '../catalogos/tiposDocumento.js';
 import { cicloEscolarDe, rangoDeCiclo } from '../utils/cicloEscolar.js';
 import { repartirFracciones } from './cuadreReporte.js';
+import { contar } from './pdf/formato.js';
+import { SIN_FILTRO, condicion } from './alcanceReporte.js';
 import { padronAlCorte, SIN_PLANTEL } from './padronCorte.js';
 
 // Catálogo de Reportes Oficiales. Cada reporte consulta el padrón real en MySQL
@@ -27,6 +29,15 @@ const CON_SOMATOMETRIA = 'b.peso IS NOT NULL AND b.talla IS NOT NULL AND b.talla
 
 const n = (v) => Number(v) || 0;
 const fraccion = (parte, total) => (total ? parte / total : 0);
+// Cifras clave (`resumen`): lo que se lee primero en el PDF y el Excel.
+const cifra = (v) => v.toLocaleString('es-MX');
+// `principal`: el resultado del reporte en una frase, calculada con los mismos datos de la tabla.
+// Renglón con más alumnos; null si hay empate o no hay alumnos (no se afirma nada).
+function mayor(filas, i) {
+  const [a, b] = [...filas].sort((x, y) => y[i] - x[i]);
+  return a && a[i] > 0 && (!b || a[i] > b[i]) ? a : null;
+}
+const cifraConPct = (parte, total) => (total ? `${cifra(parte)} (${(fraccion(parte, total) * 100).toFixed(1)}%)` : cifra(parte));
 
 // Nota que aclara qué cambia con el ciclo cuando se consulta uno histórico.
 function notaCiclo(ciclo) {
@@ -62,7 +73,7 @@ const notaSinPlantel = (k) =>
 // "% del padrón" de cada renglón: fracciones que suman exactamente 100.0% (mayor residuo).
 const porcentajesDelPadron = (alumnos, total) => repartirFracciones(alumnos, total);
 
-async function padron(ciclo, periodo = null) {
+async function padron(ciclo, periodo = null, filtro = SIN_FILTRO) {
   const exp = conExpediente(ciclo, periodo);
   const [filas] = await pool.query(
     `SELECT e.cct, e.nombre, e.localidad, e.ruta, e.nivel, e.turno,
@@ -70,12 +81,12 @@ async function padron(ciclo, periodo = null) {
             COALESCE(SUM(b.curp_hash IS NOT NULL), 0) AS curp_completa,
             COALESCE(SUM(${exp.sql}), 0) AS con_expediente
        FROM escuelas e
-       LEFT JOIN beneficiarios b ON b.escuela_cct = e.cct AND b.activo = 1
+       LEFT JOIN beneficiarios b ON b.escuela_cct = e.cct AND b.activo = 1${condicion(filtro, 'WHERE')}
       GROUP BY e.cct
       ORDER BY e.localidad, e.nombre`,
-    exp.params
+    [...exp.params, ...filtro.params]
   );
-  const corte = await padronAlCorte(exp);
+  const corte = await padronAlCorte(exp, pool, filtro);
   const sp = corte.sinPlantel;
   const datos = filas.map((f) => [f.cct, f.nombre, f.localidad, f.ruta || '', f.nivel, f.turno, n(f.alumnos), n(f.curp_completa), n(f.con_expediente)]);
   const planteles = datos.length;
@@ -91,42 +102,93 @@ async function padron(ciclo, periodo = null) {
   if (notaCiclo(ciclo)) notas.push(notaCiclo(ciclo));
   return {
     filas: datos,
-    totales: ['TOTAL', `${planteles} planteles`, '', '', '', '', alumnos, suma(7), suma(8)],
+    totales: ['TOTAL', contar(planteles, 'planteles'), '', '', '', '', alumnos, suma(7), suma(8)],
+    principal: alumnos === 0 ? null : suma(8) === alumnos
+      ? 'Todos los alumnos tienen su expediente entregado.'
+      : `Hay expedientes entregados en ${cifra(datos.filter((f) => f[0] && f[8] > 0).length)} de ${contar(planteles, 'planteles')}; faltan los de ${cifraConPct(alumnos - suma(8), alumnos).replace(' (', ' alumnos (')}.`,
+    resumen: [['Planteles', cifra(planteles)], ['Alumnos', cifra(alumnos)], ['Con CURP', cifraConPct(suma(7), alumnos)], ['Con expediente', cifraConPct(suma(8), alumnos)]],
     base: { alumnos: corte.activos, columna: 'Alumnos' },
     notas,
-    indicador: { etiqueta: 'Matrícula registrada', valor: `${alumnos.toLocaleString('es-MX')} alumnos`, detalle: `${conAlumnos} de ${datos.length} planteles con alumnos` },
+    indicador: { etiqueta: 'Matrícula registrada', valor: `${alumnos.toLocaleString('es-MX')} alumnos`, detalle: `${conAlumnos} de ${planteles} planteles con alumnos` },
   };
 }
 
-async function grados() {
+// Matrícula por nivel y grado: "3°" existe en preescolar, primaria y secundaria, así que cada
+// renglón es un grado DE un nivel (nivel según el plantel del alumno).
+const NIVELES = ['Preescolar', 'Primaria', 'Secundaria'];
+const NIVEL = "COALESCE(NULLIF(TRIM(e.nivel), ''), 'Sin nivel')";
+const ordenNivel = (nivel) => (nivel === 'Sin nivel' ? 99 : NIVELES.includes(nivel) ? NIVELES.indexOf(nivel) : 50);
+
+async function grados(ciclo, periodo = null, filtro = SIN_FILTRO) {
   const [filas] = await pool.query(
-    `SELECT b.grado, COUNT(*) AS alumnos,
+    `SELECT ${NIVEL} AS nivel_escolar, b.grado, COUNT(*) AS alumnos,
             COUNT(DISTINCT b.escuela_cct) AS planteles,
             COUNT(DISTINCT b.escuela_cct, b.grupo) AS grupos,
-            SUM(b.genero = 'Femenino') AS mujeres,
-            SUM(b.genero = 'Masculino') AS hombres
+            COALESCE(SUM(b.genero = 'Femenino'), 0) AS mujeres,
+            COALESCE(SUM(b.genero = 'Masculino'), 0) AS hombres
        FROM beneficiarios b
-      WHERE b.activo = 1
-      GROUP BY b.grado
-      ORDER BY b.grado IS NULL OR b.grado = '', CAST(b.grado AS UNSIGNED)`
+       LEFT JOIN escuelas e ON e.cct = b.escuela_cct
+      WHERE b.activo = 1${condicion(filtro, 'AND')}
+      GROUP BY nivel_escolar, b.grado`,
+    filtro.params
   );
-  const corte = await padronAlCorte();
+  // Planteles distintos por nivel: no es la suma de los grados (un plantel tiene varios).
+  const [porNivel] = await pool.query(
+    `SELECT ${NIVEL} AS nivel_escolar, COUNT(DISTINCT b.escuela_cct) AS planteles_nivel
+       FROM beneficiarios b
+       LEFT JOIN escuelas e ON e.cct = b.escuela_cct
+      WHERE b.activo = 1${condicion(filtro, 'AND')}
+      GROUP BY nivel_escolar`,
+    filtro.params
+  );
+  const comparar = (a, b) =>
+    ordenNivel(a.nivel_escolar) - ordenNivel(b.nivel_escolar) || a.nivel_escolar.localeCompare(b.nivel_escolar, 'es') ||
+    (Number(a.grado) || 99) - (Number(b.grado) || 99);
+  filas.sort(comparar);
+  const corte = await padronAlCorte(null, pool, filtro);
   const total = corte.activos;
   const pct = porcentajesDelPadron(filas.map((f) => n(f.alumnos)), total);
   const datos = filas.map((f, i) => [
-    f.grado ? `${f.grado}°` : 'Sin grado',
+    f.nivel_escolar, f.grado ? `${f.grado}°` : 'Sin grado',
     n(f.planteles), n(f.grupos), n(f.mujeres), n(f.hombres), n(f.alumnos), pct[i],
   ]);
-  const suma = (i) => datos.reduce((s, f) => s + f[i], 0);
+  const sumar = (lista, i) => lista.reduce((s, f) => s + f[i], 0);
+  const suma = (i) => sumar(datos, i);
+  const niveles = [...new Set(datos.map((f) => f[0]))].map((nivel) => {
+    const g = datos.filter((f) => f[0] === nivel);
+    // El % suma los de sus grados (en décimas), para que ambas tablas coincidan.
+    return [nivel, n(porNivel.find((f) => f.nivel_escolar === nivel)?.planteles_nivel), sumar(g, 3), sumar(g, 4), sumar(g, 5), sumar(g, 6), Math.round(sumar(g, 7) * 1000) / 1000];
+  });
+  const masAlumnos = mayor(niveles.filter((f) => f[0] !== 'Sin nivel'), 5);
+  const masGrado = mayor(datos.filter((f) => f[1] !== 'Sin grado'), 6);
+  // Preescolar y secundaria solo tienen 3 grados: lo demás es un error de captura.
+  const fueraDeNivel = sumar(filas.filter((f) => ['Preescolar', 'Secundaria'].includes(f.nivel_escolar) && Number(f.grado) > 3).map((f) => [n(f.alumnos)]), 0);
+  const notas = [
+    'Nivel según el plantel del alumno. Un plantel con varios grados se cuenta en cada uno; en la tabla por nivel se cuenta una sola vez.',
+    'Grupos: combinaciones distintas de CCT, grado y grupo capturadas en el padrón.',
+  ];
+  if (fueraDeNivel) notas.push(`Por revisar: ${contar(fueraDeNivel, 'alumnos')} de preescolar o secundaria con un grado mayor a 3°.`);
   return {
     filas: datos,
-    totales: ['TOTAL', '', suma(2), suma(3), suma(4), total, total ? 1 : 0],
+    totales: ['TOTAL', '', '', suma(3), suma(4), suma(5), total, total ? 1 : 0],
+    principal: niveles.length === 1 && filtro.sql
+      ? masGrado && `El grado con más alumnos es ${masGrado[1]}: ${cifra(masGrado[6])} (${(masGrado[7] * 100).toFixed(1)}%).`
+      : masAlumnos && `${masAlumnos[0]} concentra la mayor matrícula: ${contar(masAlumnos[5], 'alumnos')} (${(masAlumnos[6] * 100).toFixed(1)}%).`,
+    resumen: [['Alumnos', cifra(total)], ['Grupos', cifra(suma(3))], ['Mujeres', cifraConPct(suma(4), total)], ['Hombres', cifraConPct(suma(5), total)]],
     base: { alumnos: total, columna: 'Alumnos' },
-    notas: [
-      'Planteles y grupos se cuentan por grado: un plantel con varios grados aparece en cada uno.',
-      'Grupos: combinaciones distintas de CCT y grupo capturadas en el padrón.',
-    ],
-    indicador: { etiqueta: 'Grupos activos', valor: `${suma(2).toLocaleString('es-MX')} grupos`, detalle: `${datos.length} grados con alumnos` },
+    secciones: [{
+      titulo: 'Subtotales por nivel',
+      hoja: 'Por nivel',
+      columnas: [
+        { titulo: 'Nivel', tipo: 'texto' }, { titulo: 'Planteles', tipo: 'numero' }, { titulo: 'Grupos', tipo: 'numero' }, { titulo: 'Mujeres', tipo: 'numero' },
+        { titulo: 'Hombres', tipo: 'numero' }, { titulo: 'Alumnos', tipo: 'numero' }, { titulo: '% del padrón', tipo: 'porcentaje' },
+      ],
+      filas: niveles,
+      totales: ['TOTAL', sumar(niveles, 1), suma(3), suma(4), suma(5), total, total ? 1 : 0],
+      controles: [{ columna: 'Alumnos', valor: total }],
+    }],
+    notas,
+    indicador: { etiqueta: 'Grupos activos', valor: `${suma(3).toLocaleString('es-MX')} grupos`, detalle: `${datos.length} grados en ${niveles.length} niveles` },
   };
 }
 
@@ -139,11 +201,13 @@ const COLS_NUT = (primeras) => [
   { titulo: 'Sobrepeso', tipo: 'numero' },
   { titulo: '% sobrepeso', tipo: 'porcentaje' },
 ];
-const cifrasNut = (g) => [g.alumnos, g.evaluados, g.bajo, fraccion(g.bajo, g.evaluados), g.sobrepeso, fraccion(g.sobrepeso, g.evaluados)];
+// Sin alumnos evaluados no hay porcentaje: "0.0%" haría creer que no hay casos.
+const tasaNut = (parte, evaluados) => (evaluados ? fraccion(parte, evaluados) : 'Sin medición');
+const cifrasNut = (g) => [g.alumnos, g.evaluados, g.bajo, tasaNut(g.bajo, g.evaluados), g.sobrepeso, tasaNut(g.sobrepeso, g.evaluados)];
 
 // Desglose de bajo peso y sobrepeso por plantel y por ruta (secciones de REP-NUT). Los
 // porcentajes de cada renglón usan como base a sus alumnos evaluados (con peso y talla).
-async function desgloseNutricional(totalAlumnos, bajo, sobrepeso) {
+async function desgloseNutricional(totalAlumnos, bajo, sobrepeso, filtro) {
   const [planteles] = await pool.query(
     `SELECT e.cct, e.nombre, COALESCE(NULLIF(e.ruta, ''), 'Sin ruta') AS ruta,
             COUNT(*) AS alumnos,
@@ -152,9 +216,10 @@ async function desgloseNutricional(totalAlumnos, bajo, sobrepeso) {
             COALESCE(SUM(${CON_SOMATOMETRIA} AND ${IMC} >= 20), 0) AS sobrepeso
        FROM beneficiarios b
        LEFT JOIN escuelas e ON e.cct = b.escuela_cct
-      WHERE b.activo = 1
+      WHERE b.activo = 1${condicion(filtro, 'AND')}
       GROUP BY e.cct, e.nombre, ruta
-      ORDER BY e.cct IS NULL, ruta, e.nombre`
+      ORDER BY e.cct IS NULL, ruta, e.nombre`,
+    filtro.params
   );
   const grupos = planteles.map((f) => ({
     cct: f.cct, nombre: f.cct ? f.nombre : SIN_PLANTEL, ruta: f.cct ? f.ruta : SIN_PLANTEL,
@@ -177,27 +242,38 @@ async function desgloseNutricional(totalAlumnos, bajo, sobrepeso) {
   ];
   const conPlantel = grupos.filter((g) => g.cct).length;
   const listaRutas = [...rutas.values()];
-  return [
+  const conRuta = listaRutas.filter((r) => r.ruta !== 'Sin ruta' && r.ruta !== SIN_PLANTEL).length;
+  // Los planteles sin ninguna medición se agrupan en un renglón; así el detalle sigue sumando el padrón.
+  const sinMedir = grupos.filter((g) => g.cct && !g.evaluados);
+  const filasPlantel = grupos.filter((g) => g.cct && g.evaluados).map((g) => [g.cct, g.nombre, g.ruta, ...cifrasNut(g)]);
+  if (sinMedir.length) {
+    const resto = { alumnos: suma(sinMedir, 'alumnos'), evaluados: 0, bajo: 0, sobrepeso: 0 };
+    filasPlantel.push(['Otros', `${contar(sinMedir.length, 'planteles')} sin mediciones`, sinMedir.every((g) => g.ruta === 'Sin ruta') ? 'Sin ruta' : 'Varias', ...cifrasNut(resto)]);
+  }
+  for (const g of grupos.filter((x) => !x.cct)) filasPlantel.push(['', g.nombre, g.ruta, ...cifrasNut(g)]);
+  const secciones = [
     {
       titulo: 'Bajo peso y sobrepeso por plantel',
       hoja: 'Por plantel',
       columnas: COLS_NUT([{ titulo: 'CCT', tipo: 'texto' }, { titulo: 'Escuela', tipo: 'texto' }, { titulo: 'Ruta', tipo: 'texto' }]),
-      filas: grupos.map((g) => [g.cct || '', g.nombre, g.ruta, ...cifrasNut(g)]),
-      totales: ['TOTAL', `${conPlantel} planteles`, '', ...cifrasNut(tot)],
+      filas: filasPlantel,
+      totales: ['TOTAL', contar(conPlantel, 'planteles'), '', ...cifrasNut(tot)],
       controles,
     },
-    {
+    // Sin rutas asignadas este desglose solo repetiría el total.
+    conRuta > 0 && {
       titulo: 'Bajo peso y sobrepeso por ruta',
       hoja: 'Por ruta',
       columnas: COLS_NUT([{ titulo: 'Ruta', tipo: 'texto' }, { titulo: 'Planteles', tipo: 'numero' }]),
       filas: listaRutas.map((r) => [r.ruta, r.planteles, ...cifrasNut(r)]),
-      totales: [`TOTAL (${listaRutas.length} rutas)`, conPlantel, ...cifrasNut(tot)],
+      totales: [`TOTAL (${contar(conRuta, 'rutas')})`, conPlantel, ...cifrasNut(tot)],
       controles,
     },
-  ];
+  ].filter(Boolean);
+  return { secciones, medidos: { con: conPlantel - sinMedir.length, total: conPlantel } };
 }
 
-async function somatometria() {
+async function somatometria(ciclo, periodo = null, filtro = SIN_FILTRO) {
   const [[r]] = await pool.query(
     `SELECT COUNT(*) AS total,
             SUM(${CON_SOMATOMETRIA}) AS evaluados,
@@ -205,17 +281,19 @@ async function somatometria() {
             SUM(${CON_SOMATOMETRIA} AND ${IMC} >= 15 AND ${IMC} < 20) AS normal,
             SUM(${CON_SOMATOMETRIA} AND ${IMC} >= 20) AS sobrepeso
        FROM beneficiarios b
-      WHERE b.activo = 1`
+      WHERE b.activo = 1${filtro.sql ? ` AND b.escuela_cct IN (SELECT e.cct FROM escuelas e WHERE ${filtro.sql})` : ''}`,
+    filtro.params
   );
   // Base declarada: el TOTAL son los alumnos INSCRITOS activos al corte (el padrón). Los
   // cuatro renglones (incluido "Sin medición") lo suman. "% del padrón" usa esa base;
   // "% de evaluados" usa solo a los alumnos con peso y talla.
-  const corte = await padronAlCorte();
+  const corte = await padronAlCorte(null, pool, filtro);
   const total = corte.activos;
   const evaluados = n(r.evaluados);
   const cantidades = [n(r.bajo), n(r.normal), n(r.sobrepeso), total - evaluados];
   const delPadron = repartirFracciones(cantidades, total);
   const deEvaluados = repartirFracciones(cantidades.slice(0, 3), evaluados);
+  const { secciones, medidos } = await desgloseNutricional(total, cantidades[0], cantidades[2], filtro);
   const clases = [
     ['Bajo peso', 'IMC < 15.0'],
     ['Peso normal', 'IMC 15.0 – 19.9'],
@@ -225,20 +303,27 @@ async function somatometria() {
   return {
     filas: clases.map(([clasificacion, rango], i) => [clasificacion, rango, cantidades[i], i < 3 ? deEvaluados[i] : 'No aplica', delPadron[i]]),
     totales: ['TOTAL', 'Inscritos activos al corte', total, evaluados ? 1 : 0, total ? 1 : 0],
+    resumen: [
+      ['Alumnos', cifra(total)], ['Evaluados (con peso y talla)', cifraConPct(evaluados, total)],
+      ['Bajo peso, de los evaluados', cifraConPct(cantidades[0], evaluados)], ['Sobrepeso, de los evaluados', cifraConPct(cantidades[2], evaluados)],
+    ],
+    principal: medidos ? `Hay mediciones en ${cifra(medidos.con)} de ${contar(medidos.total, 'planteles')}.` : null,
+    aviso: evaluados < total
+      ? `Solo ${cifra(evaluados)} de ${contar(total, 'alumnos')} ${evaluados === 1 ? 'tiene' : 'tienen'} peso y talla capturados. Los porcentajes de bajo peso y sobrepeso describen únicamente a los evaluados, no a todos los alumnos.`
+      : null,
     base: { alumnos: total, columna: 'Alumnos' },
-    secciones: await desgloseNutricional(total, cantidades[0], cantidades[2]),
+    secciones,
     notas: [
-      'Desgloses por plantel y por ruta: "% bajo peso" y "% sobrepeso" usan como base a los alumnos evaluados de cada renglón.',
+      'Desgloses: "% bajo peso" y "% sobrepeso" usan como base a los alumnos evaluados de cada renglón.',
       `Base del reporte: ${total.toLocaleString('es-MX')} alumnos inscritos activos al corte (100% de "% del padrón"). "% de evaluados" usa como base a los ${evaluados.toLocaleString('es-MX')} alumnos con peso y talla.`,
       'IMC = peso (kg) / talla (m)². Cortes del semáforo del sistema (los mismos de Búsqueda Avanzada).',
       'Es un tamizaje orientativo: no sustituye la valoración IMC-para-la-edad y sexo de la OMS por personal de salud.',
-      `Solo ${evaluados.toLocaleString('es-MX')} de ${total.toLocaleString('es-MX')} alumnos activos tienen peso y talla capturados.`,
     ],
     indicador: { etiqueta: 'Alumnos con medición', valor: `${evaluados} de ${total.toLocaleString('es-MX')}`, detalle: `${(fraccion(evaluados, total) * 100).toFixed(2)}% del padrón` },
   };
 }
 
-async function localidades() {
+async function localidades(ciclo, periodo = null, filtro = SIN_FILTRO) {
   const [filas] = await pool.query(
     `SELECT COALESCE(NULLIF(e.localidad, ''), 'Sin localidad') AS localidad,
             COUNT(DISTINCT e.cct) AS planteles,
@@ -247,11 +332,12 @@ async function localidades() {
             COUNT(DISTINCT CASE WHEN e.nivel = 'Secundaria' THEN e.cct END) AS secundaria,
             COUNT(b.id) AS alumnos
        FROM escuelas e
-       LEFT JOIN beneficiarios b ON b.escuela_cct = e.cct AND b.activo = 1
+       LEFT JOIN beneficiarios b ON b.escuela_cct = e.cct AND b.activo = 1${condicion(filtro, 'WHERE')}
       GROUP BY 1
-      ORDER BY alumnos DESC, localidad`
+      ORDER BY alumnos DESC, localidad`,
+    filtro.params
   );
-  const corte = await padronAlCorte();
+  const corte = await padronAlCorte(null, pool, filtro);
   const sp = corte.sinPlantel;
   const total = corte.activos;
   const localidadesCatalogo = filas.length;
@@ -260,11 +346,14 @@ async function localidades() {
   const pct = porcentajesDelPadron(renglones.map((f) => f[5]), total);
   const datos = renglones.map((f, i) => [...f, pct[i]]);
   const suma = (i) => datos.reduce((s, f) => s + f[i], 0);
+  const masAlumnos = mayor(datos.filter((f) => f[0] !== 'Sin localidad' && f[0] !== SIN_PLANTEL), 5);
   const notas = ['Localidad y nivel según el catálogo de escuelas cargado del padrón DIFEM.'];
   if (sp.alumnos) notas.push(notaSinPlantel(sp.alumnos));
   return {
     filas: datos,
-    totales: [`TOTAL (${localidadesCatalogo} localidades)`, suma(1), suma(2), suma(3), suma(4), suma(5), total ? 1 : 0],
+    totales: [`TOTAL (${contar(localidadesCatalogo, 'localidades')})`, suma(1), suma(2), suma(3), suma(4), suma(5), total ? 1 : 0],
+    principal: masAlumnos && `${masAlumnos[0]} es la localidad con más alumnos: ${cifra(masAlumnos[5])} (${(masAlumnos[6] * 100).toFixed(1)}%).`,
+    resumen: [['Localidades', cifra(localidadesCatalogo)], ['Planteles', cifra(suma(1))], ['Alumnos', cifra(total)]],
     base: { alumnos: total, columna: 'Alumnos' },
     notas,
     indicador: { etiqueta: 'Localidades atendidas', valor: `${localidadesCatalogo} localidades`, detalle: `${suma(1)} planteles en el municipio` },
@@ -273,7 +362,7 @@ async function localidades() {
 
 // Concentrado por turno: los turnos son los registrados en el catálogo de escuelas
 // (Matutino, Vespertino, Tiempo Completo…); un plantel sin turno cuenta como "Sin turno".
-async function turnos(ciclo, periodo = null) {
+async function turnos(ciclo, periodo = null, filtro = SIN_FILTRO) {
   const exp = conExpediente(ciclo, periodo);
   const [filas] = await pool.query(
     // Alias distinto de la columna (turno_escolar): en ORDER BY, "turno" se resolvería
@@ -285,12 +374,12 @@ async function turnos(ciclo, periodo = null) {
             COALESCE(SUM(b.genero = 'Masculino'), 0) AS hombres,
             COALESCE(SUM(b.id IS NOT NULL AND ${exp.sql}), 0) AS con_expediente
        FROM escuelas e
-       LEFT JOIN beneficiarios b ON b.escuela_cct = e.cct AND b.activo = 1
+       LEFT JOIN beneficiarios b ON b.escuela_cct = e.cct AND b.activo = 1${condicion(filtro, 'WHERE')}
       GROUP BY 1
       ORDER BY turno_escolar = 'Sin turno', alumnos DESC, turno_escolar`,
-    exp.params
+    [...exp.params, ...filtro.params]
   );
-  const corte = await padronAlCorte(exp);
+  const corte = await padronAlCorte(exp, pool, filtro);
   const sp = corte.sinPlantel;
   const total = corte.activos;
   const turnosCatalogo = filas.length;
@@ -308,9 +397,14 @@ async function turnos(ciclo, periodo = null) {
   if (sp.alumnos) notas.push(notaSinPlantel(sp.alumnos));
   if (notaCiclo(ciclo)) notas.push(notaCiclo(ciclo));
   const principal = datos[0];
+  const masAlumnos = mayor(datos.filter((f) => f[0] !== 'Sin turno' && f[0] !== SIN_PLANTEL), 2);
   return {
     filas: datos,
-    totales: [`TOTAL (${turnosCatalogo} turnos)`, suma(1), suma(2), suma(3), suma(4), totalConExpediente, fraccion(totalConExpediente, total), total ? 1 : 0],
+    totales: [`TOTAL (${contar(turnosCatalogo, 'turnos')})`, suma(1), suma(2), suma(3), suma(4), totalConExpediente, fraccion(totalConExpediente, total), total ? 1 : 0],
+    principal: masAlumnos && (masAlumnos[2] === total
+      ? `Toda la matrícula está en el turno ${masAlumnos[0]}.`
+      : `El turno ${masAlumnos[0]} concentra la mayor matrícula: ${contar(masAlumnos[2], 'alumnos')} (${(masAlumnos[7] * 100).toFixed(1)}%).`),
+    resumen: [['Turnos', cifra(turnosCatalogo)], ['Planteles', cifra(suma(1))], ['Alumnos', cifra(total)], ['Con expediente', cifraConPct(totalConExpediente, total)]],
     base: { alumnos: total, columna: 'Alumnos' },
     notas,
     indicador: {
@@ -323,7 +417,7 @@ async function turnos(ciclo, periodo = null) {
 
 // Concentrado por ruta de distribución (escuelas.ruta, capturada en Escuelas); un
 // plantel sin ruta asignada cuenta como "Sin ruta".
-async function rutas(ciclo, periodo = null) {
+async function rutas(ciclo, periodo = null, filtro = SIN_FILTRO) {
   const exp = conExpediente(ciclo, periodo);
   const [filas] = await pool.query(
     `SELECT COALESCE(NULLIF(TRIM(e.ruta), ''), 'Sin ruta') AS ruta_distribucion,
@@ -332,12 +426,12 @@ async function rutas(ciclo, periodo = null) {
             COUNT(b.id) AS alumnos,
             COALESCE(SUM(b.id IS NOT NULL AND ${exp.sql}), 0) AS con_expediente
        FROM escuelas e
-       LEFT JOIN beneficiarios b ON b.escuela_cct = e.cct AND b.activo = 1
+       LEFT JOIN beneficiarios b ON b.escuela_cct = e.cct AND b.activo = 1${condicion(filtro, 'WHERE')}
       GROUP BY 1
       ORDER BY ruta_distribucion = 'Sin ruta', ruta_distribucion`,
-    exp.params
+    [...exp.params, ...filtro.params]
   );
-  const corte = await padronAlCorte(exp);
+  const corte = await padronAlCorte(exp, pool, filtro);
   const sp = corte.sinPlantel;
   const total = corte.activos;
   const renglones = filas.map((f) => [f.ruta_distribucion, n(f.planteles), n(f.localidades), n(f.alumnos), n(f.con_expediente)]);
@@ -352,13 +446,18 @@ async function rutas(ciclo, periodo = null) {
     'Ruta de distribución capturada en el catálogo de Escuelas (no viene en el padrón DIFEM).',
     notaExpediente(ciclo, periodo),
   ];
-  if (sinRuta) notas.push(`${sinRuta[1]} plantel(es) aún no tienen ruta asignada.`);
+  if (sinRuta) notas.push(`${contar(sinRuta[1], 'planteles')} sin ruta asignada todavía.`);
   if (sp.alumnos) notas.push(notaSinPlantel(sp.alumnos));
   if (notaCiclo(ciclo)) notas.push(notaCiclo(ciclo));
   const conRuta = datos.filter((f) => f[0] !== 'Sin ruta' && f[0] !== SIN_PLANTEL).length;
+  const masAlumnos = mayor(datos.filter((f) => f[0] !== 'Sin ruta' && f[0] !== SIN_PLANTEL), 3);
   return {
     filas: datos,
-    totales: [`TOTAL (${conRuta} rutas)`, suma(1), '', suma(3), conExp, fraccion(conExp, total), total ? 1 : 0],
+    totales: [`TOTAL (${contar(conRuta, 'rutas')})`, suma(1), '', suma(3), conExp, fraccion(conExp, total), total ? 1 : 0],
+    principal: conRuta === 0
+      ? 'Ningún plantel tiene ruta de distribución asignada todavía.'
+      : `${sinRuta ? `${contar(sinRuta[1], 'planteles')} sin ruta asignada` : 'Todos los planteles tienen ruta asignada'}${masAlumnos ? `; la ruta con más alumnos es ${masAlumnos[0]}, con ${cifra(masAlumnos[3])}` : ''}.`,
+    resumen: [['Rutas', cifra(conRuta)], ['Planteles', cifra(suma(1))], ['Alumnos', cifra(total)], ['Con expediente', cifraConPct(conExp, total)]],
     base: { alumnos: total, columna: 'Alumnos' },
     notas,
     indicador: {
@@ -379,7 +478,7 @@ export function nivelAvance(fraccionAvance, activos) {
   return r >= 0.8 ? 'Alto' : r >= 0.5 ? 'Medio' : 'Bajo';
 }
 
-async function actividad(ciclo, periodo = null) {
+async function actividad(ciclo, periodo = null, filtro = SIN_FILTRO) {
   const rango = periodo || rangoDeCiclo(ciclo);
   const p = [rango.inicio, rango.fin];
   // Avance: alumnos activos del plantel con Expediente Integral activo del ciclo.
@@ -399,10 +498,10 @@ async function actividad(ciclo, periodo = null) {
             (SELECT COUNT(*) FROM auditoria a JOIN beneficiarios b ON b.id = a.registro_id
               WHERE a.tabla_afectada = 'beneficiarios' AND a.accion = 'BAJA' AND b.escuela_cct = e.cct
                 AND ${EN_PERIODO('a.fecha')}) AS bajas
-       FROM escuelas e
+       FROM escuelas e${condicion(filtro, 'WHERE')}
      HAVING altas + expedientes + evidencias + bajas > 0
       ORDER BY e.localidad, e.nombre`,
-    [...exp.params, ...p, ...p, ...p, ...p]
+    [...exp.params, ...p, ...p, ...p, ...p, ...filtro.params]
   );
   const datos = filas.map((f) => {
     const activos = n(f.activos);
@@ -415,7 +514,14 @@ async function actividad(ciclo, periodo = null) {
   const avanceTotal = fraccion(conExpTotal, suma(9));
   return {
     filas: datos,
-    totales: ['TOTAL', `${datos.length} planteles con actividad`, '', '', '', suma(5), suma(6), suma(7), suma(8), suma(9), avanceTotal, nivelAvance(avanceTotal, suma(9))],
+    totales: ['TOTAL', `${contar(datos.length, 'planteles')} con actividad`, '', '', '', suma(5), suma(6), suma(7), suma(8), suma(9), avanceTotal, nivelAvance(avanceTotal, suma(9))],
+    principal: datos.length
+      ? `Avance de expedientes por plantel: ${['Alto', 'Medio', 'Bajo'].map((nivel) => `${cifra(datos.filter((f) => f[11] === nivel).length)} en ${nivel}`).join(', ')}. Sin ningún expediente del ciclo: ${contar(filas.filter((f) => n(f.activos) && !n(f.con_expediente)).length, 'planteles')}.`
+      : null,
+    resumen: [
+      ['Planteles con actividad', cifra(datos.length)], ['Alumnos activos', cifra(suma(9))], ['Altas', cifra(suma(5))],
+      ['Expedientes recibidos', cifra(suma(6))], ['Evidencias', cifra(suma(7))], ['Bajas', cifra(suma(8))],
+    ],
     notas: [
       `% avance de expedientes: alumnos activos del plantel con Expediente Integral activo del ciclo ${ciclo} / alumnos activos del plantel. Avance: Alto (80% o más), Medio (50% a 79.9%), Bajo (menos de 50%).`,
       `Periodo ${textoPeriodo(rango)}${periodo ? '' : ` (ciclo escolar ${ciclo} completo)`}.`,
@@ -431,6 +537,7 @@ async function actividad(ciclo, periodo = null) {
   };
 }
 
+// `filtros`: por cuáles datos del plantel se puede acotar cada reporte (services/alcanceReporte.js).
 export const REPORTES = [
   {
     tipo: 'padron',
@@ -453,6 +560,7 @@ export const REPORTES = [
       { titulo: 'Con CURP', tipo: 'numero', ancho: 10 },
       { titulo: 'Con expediente', tipo: 'numero', ancho: 11 },
     ],
+    filtros: ['nivel', 'localidad'],
     consultar: padron,
   },
   {
@@ -461,8 +569,9 @@ export const REPORTES = [
     prefijo: 'REP-GRD',
     icono: 'school',
     titulo: 'Distribución de la Matrícula por Grado',
-    descripcion: 'Alumnos activos por grado escolar con planteles, grupos y desglose por sexo.',
+    descripcion: 'Alumnos activos por nivel y grado escolar con planteles, grupos y desglose por sexo.',
     columnas: [
+      { titulo: 'Nivel', tipo: 'texto', ancho: 12 },
       { titulo: 'Grado', tipo: 'texto', ancho: 12 },
       { titulo: 'Planteles', tipo: 'numero', ancho: 11 },
       { titulo: 'Grupos', tipo: 'numero', ancho: 10 },
@@ -471,6 +580,7 @@ export const REPORTES = [
       { titulo: 'Alumnos', tipo: 'numero', ancho: 10 },
       { titulo: '% del padrón', tipo: 'porcentaje', ancho: 12 },
     ],
+    filtros: ['cct', 'nivel', 'localidad'],
     consultar: grados,
   },
   {
@@ -487,6 +597,7 @@ export const REPORTES = [
       { titulo: '% de evaluados', tipo: 'porcentaje', ancho: 13 },
       { titulo: '% del padrón', tipo: 'porcentaje', ancho: 13 },
     ],
+    filtros: ['cct', 'nivel', 'localidad'],
     consultar: somatometria,
   },
   {
@@ -505,6 +616,7 @@ export const REPORTES = [
       { titulo: 'Alumnos', tipo: 'numero', ancho: 10 },
       { titulo: '% del padrón', tipo: 'porcentaje', ancho: 12 },
     ],
+    filtros: ['nivel'],
     consultar: localidades,
   },
   {
@@ -526,6 +638,7 @@ export const REPORTES = [
       { titulo: '% con expediente', tipo: 'porcentaje', ancho: 12 },
       { titulo: '% del padrón', tipo: 'porcentaje', ancho: 12 },
     ],
+    filtros: ['nivel', 'localidad'],
     consultar: turnos,
   },
   {
@@ -546,6 +659,7 @@ export const REPORTES = [
       { titulo: '% con expediente', tipo: 'porcentaje', ancho: 12 },
       { titulo: '% del padrón', tipo: 'porcentaje', ancho: 12 },
     ],
+    filtros: ['nivel'],
     consultar: rutas,
   },
   {
@@ -572,6 +686,7 @@ export const REPORTES = [
       { titulo: '% avance de expedientes', tipo: 'porcentaje', ancho: 11 },
       { titulo: 'Avance', tipo: 'texto', ancho: 9 },
     ],
+    filtros: ['cct', 'nivel', 'localidad'],
     consultar: actividad,
   },
 ];

@@ -1,18 +1,20 @@
 import PDFDocument from 'pdfkit';
 import { TEMA as T } from './theme.js';
-import { PdfSectionTitle, altoTituloSeccion, PdfBarChart, totalDelReporte, PdfCompactHeader, PdfFooter, PdfFrame, PdfHeader, PdfNotes, PdfPageCounter, PdfSummaryBox, PdfTable, PdfWatermark } from './componentes.js';
+import { cifrasClave, presentar } from './formato.js';
+import { PdfSectionTitle, altoTituloSeccion, PdfBarChart, totalDelReporte, PdfCompactHeader, PdfFinding, PdfFooter, PdfHeader, PdfKeyFigures, PdfNotes, PdfSummaryBox, PdfTable, PdfWarning, PdfWatermark } from './componentes.js';
 
 // Arma el PDF de cualquier Reporte Oficial o listado nominal con el tema único (theme.js):
-// marco en todas las páginas; encabezado completo en la página 1 y compacto (una línea) en
-// las demás; tabla con encabezado repetido; contador por página; resumen con totales y
-// desgloses junto con las notas; pie con "Página X de Y".
+// encabezado completo, cifras clave, frase principal, aviso y desgloses en la página 1; encabezado compacto (una línea) en
+// las demás; tabla con encabezado repetido y renglón de total; notas al final;
+// pie con "Página X de Y".
 // No cambia datos, folio ni cálculo: solo cómo se presentan.
 
 // Columnas del PDF: el orden y los anchos del tema si el formato los define (p. ej. LST-BEN-01);
 // si no, las del reporte tal cual. Si falta alguna columna de la vista, se usan las del reporte.
 export function prepararVista(reporte, datos) {
-  const def = T.vistas[reporte.ref];
   const indice = (titulo) => reporte.columnas.findIndex((c) => c.titulo === titulo);
+  // "Ruta" puede haberse omitido (sinRutaVacia en formato.js): la vista sigue sin ella.
+  const def = T.vistas[reporte.ref]?.filter((v) => v.origen !== 'Ruta' || indice('Ruta') >= 0);
   if (def && def.every((v) => v.origen === null || indice(v.origen) >= 0)) {
     const columnas = def.map((v) =>
       v.origen === null
@@ -22,12 +24,14 @@ export function prepararVista(reporte, datos) {
     const filas = datos.filas.map((f, k) => columnas.map((c) => (c.fuente === null ? k + 1 : f[c.fuente])));
     return { columnas, filas };
   }
-  return { columnas: reporte.columnas.map((c) => ({ titulo: c.titulo, clave: c.titulo, tipo: c.tipo })), filas: datos.filas };
+  // Renglón de total solo si hay cantidades sumadas; "25 alumnos" ya va en las cifras clave.
+  const totales = datos.totales?.some((v) => typeof v === 'number') ? datos.totales : null;
+  return { columnas: reporte.columnas.map((c) => ({ titulo: c.titulo, clave: c.titulo, tipo: c.tipo })), filas: datos.filas, totales };
 }
 
 // Horizontal cuando hay más de 6 columnas o alguna de texto largo (CURP, escuela, tutor…).
-export const esHorizontal = (columnas) =>
-  columnas.length > T.pagina.maxColumnasVertical || columnas.some((c) => T.columnasLargas.has(c.clave));
+export const esHorizontal = (columnas, ref) =>
+  !T.pagina.verticales.has(ref) && (columnas.length > T.pagina.maxColumnasVertical || columnas.some((c) => T.columnasLargas.has(c.clave)));
 
 // Datos de prueba: marcado explícito, variable de entorno o todas las CURP ficticias (PRUE…).
 export function esDatosPrueba(reporte, datos, meta) {
@@ -53,9 +57,10 @@ export function verificarPaginacion(paginas, dibujadas, total) {
   }
 }
 
-export function generarPdf(reporte, datos, meta) {
+export function generarPdf(reporteOriginal, datosOriginales, meta) {
+  const [reporte, datos] = presentar(reporteOriginal, datosOriginales);
   const vista = prepararVista(reporte, datos);
-  const horizontal = esHorizontal(vista.columnas);
+  const horizontal = esHorizontal(vista.columnas, reporte.ref);
   const prueba = esDatosPrueba(reporte, datos, meta);
   const M = T.pagina.margen;
 
@@ -81,7 +86,7 @@ export function generarPdf(reporte, datos, meta) {
       ancho: doc.page.width - 2 * M.lateral,
       reporte,
       meta,
-      limite: () => doc.page.height - M.inferior - T.contador.reserva,
+      limite: () => doc.page.height - M.inferior - T.espacio.s, // aire antes del pie
       totalReporte: totalDelReporte(datos),
     };
     const tabla = PdfTable(ctx, vista);
@@ -91,34 +96,49 @@ export function generarPdf(reporte, datos, meta) {
 
     const nuevaPagina = (conTabla) => {
       if (paginas.length) {
-        actual.cerrar();
         doc.addPage();
       }
       paginas.push({ desde: null, hasta: null });
       if (prueba) PdfWatermark(ctx); // debajo del contenido
-      if (paginas.length === 1) PdfHeader(ctx);
-      else doc.y = T.pagina.margen.superior + T.compacto.alto; // se dibuja al final (lleva "Página X de Y")
-      ctx.inicioContenido = doc.y;
+      if (paginas.length === 1) {
+        PdfHeader(ctx);
+        // Lo primero que se lee: cifras, resultado principal, aviso y (en listados) desgloses.
+        const cifras = cifrasClave(reporte, datos);
+        const desgloses = PdfSummaryBox(ctx, reporte, datos);
+        if (cifras.length > 1 || !desgloses.alto) PdfKeyFigures(ctx, cifras); // el cuadro ya dice el total
+        if (datos.principal) PdfFinding(ctx, datos.principal);
+        if (datos.aviso) PdfWarning(ctx, datos.aviso);
+        if (desgloses.alto) {
+          desgloses.dibujar();
+          doc.y += T.espacio.m;
+        }
+      } else doc.y = T.pagina.margen.superior + T.compacto.alto; // se dibuja al final, con el pie
       if (conTabla) actual.cabecera();
     };
 
     nuevaPagina(true);
     if (!vista.filas.length) tabla.sinRegistros();
+    // El último renglón reserva el lugar del total, para que este nunca quede solo en una hoja.
+    const total = vista.totales && vista.filas.length ? tabla.medirFila(vista.totales, true) : null;
+    // Si las notas van enseguida de la tabla, los últimos 3 renglones pasan con ellas a la hoja
+    // siguiente cuando no caben juntos: ninguna hoja lleva solo notas.
+    const espacio = T.espacio.l;
+    const notas = PdfNotes(ctx, datos.notas);
+    const grafica = PdfBarChart(ctx, reporte, datos);
+    const inicioCola = notas.alto && !grafica.alto && !datos.secciones?.length ? Math.max(1, vista.filas.length - 3) : -1;
+    const altoCola = () => vista.filas.slice(inicioCola).reduce((s, f) => s + tabla.medirFila(f).alto, 0) + (total?.alto || 0) + espacio + notas.alto;
     vista.filas.forEach((valores, k) => {
       const fila = tabla.medirFila(valores);
-      if (doc.y + fila.alto > ctx.limite()) nuevaPagina(true);
+      const reserva = total && k === vista.filas.length - 1 ? total.alto : 0;
+      if (doc.y + fila.alto + reserva > ctx.limite() || (k === inicioCola && doc.y + altoCola() > ctx.limite())) nuevaPagina(true);
       tabla.dibujarFila(fila, k % 2 === 1);
       dibujadas += 1;
       const p = paginas[paginas.length - 1];
       p.desde ??= k + 1;
       p.hasta = k + 1;
     });
-    tabla.cerrar();
     verificarPaginacion(paginas, dibujadas, vista.filas.length);
-
-    const espacio = T.espacio.l;
-    const notas = PdfNotes(ctx, datos.notas);
-    const grafica = PdfBarChart(ctx, reporte, datos);
+    if (total) tabla.dibujarFila(total, false, true);
 
     // La gráfica (si el formato la lleva) va enseguida de la tabla, o al inicio de la página
     // siguiente si no cabe.
@@ -131,7 +151,7 @@ export function generarPdf(reporte, datos, meta) {
     // Secciones adicionales (desgloses, p. ej. REP-NUT por plantel y por ruta): cada una con
     // su título, su encabezado (repetido en cada página) y su renglón de total al final.
     for (const sec of datos.secciones || []) {
-      const vistaSec = { columnas: sec.columnas.map((c) => ({ titulo: c.titulo, clave: c.titulo, tipo: c.tipo })), filas: sec.filas };
+      const vistaSec = { columnas: sec.columnas.map((c) => ({ titulo: c.titulo, clave: c.titulo, tipo: c.tipo })), filas: sec.filas, totales: sec.totales };
       const tablaSec = PdfTable(ctx, vistaSec);
       const primera = sec.filas.length ? tablaSec.medirFila(sec.filas[0]).alto : 0;
       const encabezado = T.tamano.encabezadoTabla * 2.4 + 2 * T.celda.rellenoY;
@@ -142,41 +162,24 @@ export function generarPdf(reporte, datos, meta) {
       tablaSec.cabecera();
       const renglones = [...sec.filas.map((f) => [f, false]), ...(sec.totales ? [[sec.totales, true]] : [])];
       renglones.forEach(([valores, esTotal], k) => {
-        const fila = tablaSec.medirFila(valores);
-        if (doc.y + fila.alto > ctx.limite()) nuevaPagina(true);
+        const fila = tablaSec.medirFila(valores, esTotal);
+        const reserva = sec.totales && k === renglones.length - 2 ? tablaSec.medirFila(sec.totales, true).alto : 0;
+        if (doc.y + fila.alto + reserva > ctx.limite()) nuevaPagina(true);
         tablaSec.dibujarFila(fila, k % 2 === 1, esTotal);
       });
-      tablaSec.cerrar();
     }
 
-    // Resumen y notas van juntos en una página: donde termina la tabla si caben; si no, con el
-    // resumen reducido (6 renglones por desglose); si no, en una página nueva (completos o
-    // reducidos). Solo si ni así caben se separan.
-    const grupo = (max) => {
-      const bloques = [PdfSummaryBox(ctx, reporte, datos, max), notas].filter((b) => b.alto);
-      return { bloques, alto: bloques.reduce((s, b) => s + espacio + b.alto, 0) };
-    };
-    const [completo, reducido] = T.resumen.maxEntradas.map(grupo);
-    const libre = ctx.limite() - doc.y;
-    const pagina = ctx.limite() - (T.pagina.margen.superior + T.compacto.alto);
-    let elegido = [completo, reducido].find((g) => g.alto <= libre);
-    if (!elegido) {
-      elegido = [completo, reducido].find((g) => g.alto <= pagina) || reducido;
-      nuevaPagina(false);
-    }
-    for (const b of elegido.bloques) {
-      if (doc.y + espacio + b.alto > ctx.limite()) nuevaPagina(false);
+    if (notas.alto) {
+      if (doc.y + espacio + notas.alto > ctx.limite()) nuevaPagina(false);
       doc.y += espacio;
-      b.dibujar();
+      notas.dibujar();
     }
 
-    // Marco, encabezado compacto, contador y pie en todas las páginas (ya se conoce el total).
+    // Encabezado compacto y pie en todas las páginas (ya se conoce el total).
     const rango = doc.bufferedPageRange();
     for (let i = 0; i < rango.count; i++) {
       doc.switchToPage(rango.start + i);
-      PdfFrame(ctx);
-      if (i > 0) PdfCompactHeader(ctx, i + 1, rango.count);
-      PdfPageCounter(ctx, paginas[i], vista.filas.length);
+      if (i > 0) PdfCompactHeader(ctx);
       PdfFooter(ctx, i + 1, rango.count);
     }
     doc.end();
