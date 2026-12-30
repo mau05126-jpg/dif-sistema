@@ -16,6 +16,11 @@ const {
   MYSQL_TIMEZONE: ZONA_HORARIA = '-06:00',
 } = process.env;
 
+// mysql2 3.27+ no pide la clave pública de MySQL salvo permiso explícito. Sin ella, tras
+// reiniciar MySQL (caché de autenticación vacía) la API no puede conectarse. Se permite
+// solo si MySQL está en este mismo servidor: la conexión no sale a la red.
+const allowPublicKeyRetrieval = ['127.0.0.1', 'localhost', '::1'].includes(MYSQL_HOST);
+
 function errorDetail(err) {
   if (err instanceof AggregateError && err.errors?.length) {
     return err.errors.map((e) => e.message).join('; ');
@@ -30,6 +35,7 @@ try {
     port: Number(MYSQL_PORT),
     user: MYSQL_USER,
     password: MYSQL_PASSWORD,
+    allowPublicKeyRetrieval,
   });
   try {
     await bootstrap.query(
@@ -57,6 +63,7 @@ const pool = mysql.createPool({
   port: Number(MYSQL_PORT),
   user: MYSQL_USER,
   password: MYSQL_PASSWORD,
+  allowPublicKeyRetrieval,
   database: MYSQL_DATABASE,
   waitForConnections: true,
   connectionLimit: 10,
