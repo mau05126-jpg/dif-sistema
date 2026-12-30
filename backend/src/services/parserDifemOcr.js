@@ -89,7 +89,8 @@ const DOMICILIO = {
 // ("Colonia: NO", "N/A", "NINGUNA", "SIN COLONIA"), que tampoco son un dato.
 export const esSinDato = (v) => {
   const t = String(v).replace(/[\s|]+$/g, '').trim();
-  return /^[S5$]\s*[\/Y]?\s*[D0O]$/.test(t) || /^(?:NO|N\s*\/\s*A|NA|NINGUN[AO]|SIN\s+(?:COLONIA|DATO|NUMERO|CALLE))$/.test(t);
+  // "S/C": sin calle, lo usual en las comunidades.
+  return /^[S5$]\s*[\/Y]?\s*[D0O]$/.test(t) || /^S\s*\/\s*C$/.test(t) || /^(?:NO|N\s*\/\s*A|NA|NINGUN[AO]|SIN\s+(?:COLONIA|DATO|NUMERO|CALLE))$/.test(t);
 };
 // Valor tras una etiqueta de la columna derecha: termina donde empieza otra etiqueta.
 // "No. Interior" también se lee "Na, Interior" o sin el "No.": cualquier "INTERIOR:" corta.

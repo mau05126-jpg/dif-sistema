@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { PDFParse } from 'pdf-parse';
 import { resolucionEscaneo } from './calidadEscaneo.js';
+import { analizarFormatoDigital, piezasDePdf, renglonesPorPosicion } from './formatoDigital.js';
 import { ocrPdf } from './ocrPdf.js';
 import { GRADO_MAXIMO, PALABRAS_AMBIGUAS, analizarFormatoDifem, consensoCurp, curpsEnTexto, repararLetras } from './parserDifemOcr.js';
 import { DOCUMENTOS_PADRON, componenteExpediente } from '../catalogos/tiposDocumento.js';
@@ -445,12 +446,20 @@ async function analizarInterno(buffer, { escuelaPorCct } = {}) {
   let texto = '';
   let paginas = 0;
   let textosPagina = [];
+  let renglones = [];
   try {
     const info = await parser.getInfo();
     const res = await parser.getText({ first: MAX_PAGINAS });
     paginas = info.total ?? res.pages?.length ?? 0;
     texto = res.text || '';
     textosPagina = (res.pages || []).map((pg) => pg.text || '');
+    // Texto con su posición, para el formato digital del DIFEM. Si no se puede obtener,
+    // sigue la lectura general por texto corrido.
+    try {
+      renglones = (await piezasDePdf(parser.doc, MAX_PAGINAS)).flatMap(renglonesPorPosicion);
+    } catch (err) {
+      console.warn('[dif] No se pudo leer la posición del texto del PDF:', err.message);
+    }
   } catch {
     throw Object.assign(new Error('No se pudo leer el PDF (archivo dañado o protegido con contraseña)'), { status: 422 });
   } finally {
@@ -476,7 +485,9 @@ async function analizarInterno(buffer, { escuelaPorCct } = {}) {
   };
 
   // ---- Escaneo sin texto: OCR + analizador del formato oficial del DIFEM ----
-  let difem = null;
+  // PDF digital con el formato del DIFEM: cada dato se toma de su casilla, por su posición.
+  let difem = capaDeTexto ? analizarFormatoDigital(renglones, { curpValida }) : null;
+  if (difem) util = normalizar(renglones.map((r) => r.texto).join('\n'));
   if (!capaDeTexto && process.env.OCR_HABILITADO !== 'false') {
     resultado.escaneo = await resolucionEscaneo(buffer); // la pantalla avisa si es baja
     try {
@@ -1246,7 +1257,8 @@ function domicilioDeFormato(difem) {
   const partes = [
     calle && calle !== 'S/N' && `CALLE ${calle}${exterior && exterior !== 'S/N' ? ` NO. ${exterior}` : ' S/N'}`,
     colonia && !contiene(localidad, colonia) && conTipo(colonia),
-    localidad && !contiene(colonia, localidad) && `LOC. ${localidad}`,
+    // Si se llaman igual, se conserva la localidad (la colonia ya se omitió arriba).
+    localidad && (clave(colonia) === clave(localidad) || !contiene(colonia, localidad)) && `LOC. ${localidad}`,
     cp && `C.P. ${cp}`,
   ].filter(Boolean);
   // La referencia solo cuando no hay calle (es entonces lo que permite encontrar la casa)
